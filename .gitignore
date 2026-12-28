@@ -1,0 +1,25 @@
+# ROS 2 / colcon build artifacts
+build/
+install/
+log/
+
+# Python / pytest caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Generated runtime maps, bags, and local calibration captures
+src/maps/stones_raw_bundle/
+src/maps/stones_aligned_bundle/
+src/maps/*_bundle/
+src/maps/*.pcd
+src/maps/*.csv
+*.db3
+*.mcap
+
+# Editor / OS temporary files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

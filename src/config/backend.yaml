@@ -1,0 +1,278 @@
+# dog_w1 固定六桩定位后端配置（唯一参数真相源）
+# 适配 AT_sim2real 按键 5 固定六桩模式（lida.md）：
+#   - 倒装 Mid-360（base->mid360: xyz=(0.15, 0, 0.20), rpy=(180°, 0, 0)）+ 内部 IMU 偏移
+#   - 趴地/站立双姿态冷启动（默认起台 (0, 0, yaw=0) 启动提示，关闭 360° 航向扫描防 180° 翻转）
+#   - 原生发布 /dog_w1/stones_odom（100 Hz，SensorDataQoS keep_last(1)）与 /dog_w1/stones_diagnostics
+#   - 平衡严格型安全看门狗（失锁/断流/配准超时/跳变/时间戳异常立即停发并锁存，需显式重置恢复）
+
+common:
+  frontend: zlio # 前端协议类型（zlio 原子观测 + 高频 IMU 预测）
+  descriptor_type: scan_context # 地点描述子类型（scan_context 或 gprobe）
+  odom_frame: odom # 前端局部里程计坐标系名称
+  sensor_frame: imu # 前端输出参考传感器坐标系（Mid-360 内部 IMU 系）
+  frame_topic: /frontend/frame # 前端原子同步观测话题（含 lidar_updated 与 matches）
+  prediction_topic: /frontend/odometry # 前端高频 IMU 预测里程计话题
+  session_topic: /frontend/session # 前端会话与重置代次话题
+  input_cloud_in_local_frame: true # 去畸变点云位于 IMU 局部系（ZLIO 固定为 true）
+  map_frame: map # 先验地图内部坐标系名称（输出到 stones_start 时叠加 output.stones.map_to_stones）
+  maintenance_period: 0.1 # 后端维护与看门狗超时巡检周期，单位 s
+
+  # 传感器（Mid-360 内部 IMU）到机身原点 base 的固定外参（请实车用 SOP 标定复测后直接更新此处）：
+  # 推导：dog_w1.urdf base_to_mid360 = xyz(0.15, 0, 0.20), rpy(180°, 0, 0)；
+  #       Mid-360 标称 lidar->imu 平移 = (+0.011, +0.02329, -0.04412) m（在雷达系表达）；
+  #       倒装 Rx(180°) 叠加后 base->imu = (+0.161, -0.02329, +0.24412) m；
+  #       backend BodyTransform.offset = -p_{B,I}（从 imu 原点指向 base 原点，在 base 系表达）。
+  body:
+    rotation:
+      roll_deg: 180.0 # IMU 到 base 固定外参滚转角（倒装标称 180°），单位 deg
+      pitch_deg: 0.0 # IMU 到 base 固定外参俯仰角（标称 0°），单位 deg
+      yaw_deg: 0.0 # IMU 到 base 固定外参偏航角（标称 0°），单位 deg
+    offset:
+      x: -0.161 # imu 原点指向 base 原点的 X 分量（在 base 系表达），单位 m
+      y: 0.02329 # imu 原点指向 base 原点的 Y 分量（在 base 系表达），单位 m
+      z: -0.24412 # imu 原点指向 base 原点的 Z 分量（在 base 系表达），单位 m
+    frame: base # 机器人机身基准坐标系名称（对应 lida.md child_frame_id）
+
+  scan_context:
+    enabled: true # 是否启用 Scan Context 地点描述子（建图与回环使用）
+    num_rings: 30 # Scan Context 径向环数，单位 个
+    num_sectors: 90 # Scan Context 方位扇区数，单位 个
+    max_radius: 15.0 # 描述子最大水平半径（覆盖六桩室内外近场），单位 m
+    downsample: 0.08 # 描述子输入点云体素边长，单位 m
+    lidar_height: 2.0 # 描述子高度平移偏置（取 2.0 m 避免趴地/站立 0.45–0.95 m 整平后地面与桩顶被截断归零），单位 m
+    min_bin_points: 1 # 有效栅格最少点数，单位 点
+    augment_count: 3 # 每个关键帧的横向增强描述子数量，单位 个
+    lateral_shift: 0.5 # 相邻横向增强偏移量，单位 m
+    search_ratio: 1.0 # 精搜索占整周比例，无量纲
+    exclude_recent: 15 # 回环检索排除最近关键帧数，单位 帧
+    candidates: 15 # 描述子检索最大候选数，单位 个
+    distance_threshold: 0.65 # 进入几何验证的最大描述子距离，无量纲
+    level_with_odom_roll_pitch: true # 构造描述子前按重力整平（兼容倒装 roll=180°）
+
+prior_map:
+  enabled: true # 是否加载不可变先验地图（建图时由 launch mode:=mapping 自动设为 false）
+  directory: maps/stones_aligned_bundle # 先验地图包目录（亦兼容传入单个 .pcd 文件路径）
+  voxel_resolution: 0.05 # 先验地图配准目标体素边长，单位 m
+  # 加载单个 .pcd 自动合成多高度关键帧地图包时的采样配置（覆盖趴地 base≈0.28 m 至高站立 base≈0.70 m 的 IMU 高度）
+  bundle:
+    step: 0.8 # 自动合成关键帧的水平网格步长，单位 m
+    sensor_heights: [0.45, 0.70, 0.95] # 自动合成关键帧的传感器（IMU）高度层（覆盖趴/站全高度，含 +0.244 m 安装偏置），单位 m
+    fov_down_deg: -52.0 # 倒装 Mid-360 世界系下俯仰视场角，单位 deg
+    fov_up_deg: 7.0 # 倒装 Mid-360 世界系上仰视场角，单位 deg
+    min_distance: 0.25 # 合成扫描最小测距，单位 m
+    max_distance: 15.0 # 合成扫描最大测距，单位 m
+    occlusion: false # 合成扫描是否启用遮挡剔除
+
+trajectory:
+  save_directory: maps/stones_raw_bundle # 建图模式保存完整关键帧地图包的目录路径（不含 .pcd 后缀即保存完整地图包）
+  save_on_shutdown: true # 建图模式退出时是否自动保存完整关键帧地图包
+  save_global_pcd: true # 保存地图包时是否同时生成合并后的 map.pcd（供 align_stones_map 选点与可视化）
+  map_voxel_resolution: 0.15 # 合并全局 map.pcd 与建图显示点云的体素边长，单位 m（参考 robocon1 0.15 m，便于后处理与选点）
+  keyframe:
+    distance: 0.05 # 关键帧平移触发距离，单位 m
+    angle_deg: 2.0 # 关键帧旋转触发角度，单位 deg
+    min_interval: 0.10 # 相邻关键帧最小时间间隔，单位 s
+    max_interval: 0.25 # 关键帧最大时间间隔，单位 s（保证静置 60 s 期间持续触发先验配准，避免 1.2 s 看门狗误报）
+
+registration:
+  voxel_resolution: 0.05 # 点到面配准输入体素边长，单位 m（与前端 0.04-0.05 m 精采样对齐）
+  max_iterations: 25 # 点到面配准最大迭代次数，单位 次
+  max_correspondence_distance: 0.35 # 点到目标平面锚点的最大对应距离，单位 m
+  max_plane_neighbor_distance: 0.30 # 目标局部平面邻域最远点距离上限，单位 m（兼顾 20 cm 近距桩面与 4-10 m 场地围墙）
+  min_correspondence_ratio: 0.20 # 几何验证最小对应点比例，无量纲
+  coarse_trigger_min_correspondence_ratio: 0.0 # 关闭粗层配准（设为 0.0 防止重复六桩环境下野值跳桩）
+  max_rmse: 0.12 # 几何验证最大点到面 RMSE，单位 m
+  huber_delta: 0.08 # Huber 鲁棒核转折尺度，单位 m
+  plane_knn: 8 # 拟合局部目标平面的近邻点数，单位 点
+  max_plane_eigenvalue_ratio: 0.20 # 平面最小/最大特征值比例上限，无量纲
+  min_plane_middle_eigenvalue_ratio: 0.08 # 平面中间/最大特征值比例下限，无量纲
+  min_correspondences: 60 # 构造合法点到面似然所需最少对应点数，单位 个
+  residual_std_floor: 0.02 # 残差估计观测噪声标准差下限，单位 m
+  measurement_translation_std_floor: 0.004 # 局部位姿共模平移标准差下限，单位 m
+  measurement_rotation_std_floor_deg: 0.02 # 局部位姿共模旋转标准差下限，单位 deg
+  min_coverage_sectors: 5 # 候选几何验证要求覆盖的最少水平扇区数，单位 个
+  degeneracy_condition_threshold: 10.0 # Schur 子空间退化条件数阈值，无量纲
+
+tracking:
+  target_keyframes: 25 # 先验目标子图最多包含的近邻关键帧数，单位 帧
+  target_radius: 6.0 # 先验目标子图空间搜索半径，单位 m
+  nearest_reference_radius: 4.0 # 选择先验参考关键帧的最大空间距离，单位 m
+  correction_period: 0.20 # NORMAL 状态先验配准更新周期，单位 s
+  target_hysteresis_distance: 0.3 # 切换先验参考关键帧前的距离滞回优势，单位 m
+  max_translation_correction: 0.25 # 常规先验校正允许的最大平移变化，单位 m（超限记冲突）
+  max_rotation_correction_deg: 8.0 # 常规先验校正允许的最大旋转变化，单位 deg（超限记冲突）
+  suspicious_linear_speed: 3.0 # 直接进入 SUSPECT 的异常线速度阈值，单位 m/s
+  suspicious_angular_speed: 6.0 # 直接进入 SUSPECT 的异常角速度阈值，单位 rad/s
+  source:
+    min_frames: 1 # 单次跟踪观测所需最少因果点云帧数，单位 帧
+    max_frames: 3 # 单次跟踪观测最多累积因果点云帧数，单位 帧
+    max_time: 0.30 # 跟踪源点云累积最大时间跨度，单位 s
+    max_translation: 0.30 # 跟踪源点云累积最大相对平移，单位 m
+    max_rotation_deg: 10.0 # 跟踪源点云累积最大相对旋转，单位 deg
+
+recovery:
+  period: 0.20 # 启动初始化验证周期，单位 s
+  suspect_search_radius: 1.0 # 起台启动提示的水平搜索与验收半径，单位 m
+  lost_search_radius: 1.5 # 手动重定位时的局部搜索半径，单位 m
+  global_fallback_candidates: 0 # 禁用全局描述子回退（0 严禁过桩中途全局乱跳）
+  suspect_failures_before_lost: 2 # SUSPECT 升级至 LOST 所需连续失败次数，单位 次
+  automatic_when_suspect: false # 禁用过桩中途 SUSPECT 自动局部重定位（由看门狗锁存停发）
+  automatic_when_lost: false # 禁用过桩中途 LOST 自动全局重定位（需显式重置服务恢复）
+  initial_max_descriptor_distance: 0.50 # 初始化阶段最大描述子距离门限，无量纲
+  descriptor_distance_limit: 0.50 # 手动恢复最大描述子距离门限，无量纲
+  yaw_sweep_count: 1 # 单航向验证（配合 allow_yaw_sweep_fallback=false 彻底杜绝 180° 翻转）
+  parallel_candidates: 8 # 并行几何验证线程预算，单位 个
+  max_candidates: 12 # 单次启动/恢复最多几何验证的关键帧候选数（覆盖趴/站两层），单位 个
+  target_keyframes: 25 # 验证目标子图最多包含的先验关键帧数，单位 帧
+  target_radius: 6.0 # 验证目标子图空间搜索半径，单位 m
+  source:
+    min_frames: 2 # 恢复源点云所需最少因果帧数，单位 帧
+    max_frames: 4 # 恢复源点云最多累积因果帧数，单位 帧
+    max_time: 0.40 # 恢复源点云最大时间跨度，单位 s
+    max_translation: 0.40 # 恢复源点云最大相对平移，单位 m
+    max_rotation_deg: 10.0 # 恢复源点云最大相对旋转，单位 deg
+
+uwb:
+  enabled: false # 固定六桩模式不使用 UWB
+
+loop:
+  enabled: true # 建图模式下启用回环闭合（先验定位模式下后端自动关闭）
+  target_keyframes: 16 # 回环目标子图最多包含的历史关键帧数，单位 帧
+  target_radius: 8.0 # 回环目标子图空间搜索半径，单位 m
+  cooldown_keyframes: 5 # 回环冷却关键帧间隔，单位 帧
+  candidate_max_distance: 4.0 # 回环候选最大位姿距离，单位 m
+  descriptor_ratio_threshold: 1.0 # 回环最佳/次佳描述子距离比上限，无量纲
+  max_parallel_verifications: 4 # 回环并行验证数量，单位 个
+  history_size: 200 # PCM 历史回环保留数量，单位 个
+  source:
+    min_frames: 1 # 回环源最少帧数，单位 帧
+    max_frames: 3 # 回环源最多帧数，单位 帧
+    max_time: 0.0 # 回环源时间跨度限制，单位 s（0 不限）
+    max_translation: 0.0 # 回环源平移限制，单位 m（0 不限）
+    max_rotation_deg: 0.0 # 回环源旋转限制，单位 deg（0 不限）
+  validation:
+    max_translation: 2.0 # 回环测量最大平移，单位 m
+    max_z: 0.3 # 回环测量最大垂直位移，单位 m
+    max_roll_pitch_deg: 8.0 # 回环测量最大滚转/俯仰角，单位 deg
+    max_yaw_residual_deg: 45.0 # 回环几何偏航与描述子初值最大差值，单位 deg
+    overlap_distance: 0.25 # 独立几何重叠率邻近距离，单位 m
+    min_overlap_ratio: 0.45 # 接受回环最小几何重叠率，无量纲
+  pcm:
+    enabled: true # 是否启用回环成对一致性最大团（PCM）验证
+    translation_threshold: 0.5 # PCM 闭合平移阈值，单位 m
+    rotation_threshold_deg: 10.0 # PCM 闭合旋转阈值，单位 deg
+    min_consistent_loops: 1 # 提交回环所需最少历史一致边数，单位 条
+    min_candidate_clique_size: 1 # 同源候选最小一致团规模，单位 个
+
+graph:
+  odom_noise:
+    rotation_variance_per_second: 2.0e-04 # 里程计边每秒累计旋转方差，单位 rad²/s
+    translation_variance_per_second: 0.002 # 里程计边每秒累计平移方差，单位 m²/s
+    rotation_variance_per_radian: 1.0e-03 # 里程计边每弧度附加旋转方差，单位 rad²/rad
+    translation_variance_per_meter: 0.001 # 里程计边每米附加平移方差，单位 m²/m
+  fixed_lag_seconds: 30.0 # 先验定位模式因子图滑动窗口时长，单位 s
+  prior_rotation_variance: 0.0001 # 图规范先验旋转方差，单位 rad²
+  prior_translation_variance: 0.0025 # 图规范先验平移方差，单位 m²
+  robust:
+    enabled: true # 是否为机会型回环因子启用图内鲁棒核
+    kernel: cauchy # 鲁棒核类型（huber 或 cauchy）
+    size: 0.5 # 鲁棒核转折尺度，无量纲
+
+reset:
+  service: /zlio/reset_internal # 协调前端内部重置服务名
+  response_timeout: 5.0 # 重置响应超时重试间隔，单位 s
+  min_gap: 10.0 # 两次重置事务最小冷却间隔，单位 s
+  stationary_translation_std: 0.02 # 停车衔接平移标准差，单位 m
+  stationary_rotation_std_deg: 0.5 # 停车衔接旋转标准差，单位 deg
+
+# 起台冷启动提示（支持趴地与站立双姿态起台冷启动，并关闭 360° 扫描防止 180° 翻转）
+startup_hint:
+  enabled: true # 默认启用起台位姿提示（坐标按 stones_start 表达）
+  force_until_matched: true # 初始阶段持续仅用起台提示做 scan-to-map 验证，禁止退化到无约束全局检索
+  allow_yaw_sweep_fallback: false # 关闭 360° 航向回退扫描，杜绝对称六桩场地 180° 翻转
+  use_z: false # 放开起台 Z 约束，按 XY 召回趴/站双高度层关键帧并自动收敛真实离地高度
+  max_z_error: 0.40 # use_z=false 时允许的最大高度偏差上限（覆盖趴地 0.28 m 至站立 0.75 m），单位 m
+  max_yaw_error_deg: 35.0 # 关闭航向回退时起台收敛偏航相对提示偏航的最大允许偏差（防对称场 90°/180° 误锁），单位 deg
+  z_offsets: [0.0, -0.15, 0.15, 0.25] # 初始配准尝试的竖直高度偏移序列（覆盖趴地 0.30 m、常规站立 0.45 m 与高站立 0.70 m），单位 m
+  x: 0.0 # 起台中心机身基准点 X 坐标（stones_start 系），单位 m
+  y: 0.0 # 起台中心机身基准点 Y 坐标（stones_start 系），单位 m
+  z: 0.446 # 起台站立参考机身基准点 Z 高度（台面 0.20 + 机身 0.246），单位 m
+  yaw_deg: 0.0 # 起台机头朝向终台 (+X) 的偏航角，单位 deg
+
+innovation:
+  rejection_probability: 0.0001 # 联合 NIS 卡方上尾概率冲突门限，无量纲
+  conflicts_before_suspect: 3 # 进入 SUSPECT 所需连续先验冲突次数，单位 次（容忍 1-2 帧瞬时腿部遮挡不误停）
+
+pure_odometry:
+  origin_x: 0.0 # 纯里程计模式原点 X，单位 m
+  origin_y: 0.0 # 纯里程计模式原点 Y，单位 m
+
+visualization:
+  enabled: false # 默认关闭重型 RViz 调试发布以节省机载 CPU（launch 传 rviz:=true 时自动开启）
+  publish_prior_map: false # 是否发布先验点云地图
+  publish_runtime_map: false # 是否发布建图运行点云地图
+  publish_map_axes: true # 是否发布坐标轴标记
+  publish_paths: true # 是否发布前端/优化轨迹
+  publish_debug_registration: false # 是否发布配准调试点云
+  map_publish_period: 2.0 # 地图点云最小发布周期，单位 s
+
+services:
+  save_map: ~/save_map # 手动保存建图地图包服务名
+  relocalize: ~/relocalize # 手动触发重定位服务名
+  reset: /localization_reset # 手动协调前端重置服务名
+
+output:
+  # 原生 dog_w1 固定六桩定位里程计、诊断与安全看门狗（lida.md §4/§5/§6/§7）
+  stones:
+    enabled: true # 是否启用 /dog_w1/stones_odom 原生输出与安全看门狗
+    odom_topic: /dog_w1/stones_odom # 控制器订阅的唯一外部定位话题名
+    diagnostics_topic: /dog_w1/stones_diagnostics # JSON 质量诊断与故障原因话题名
+    reset_service: /dog_w1/stones_reset # 故障锁存后显式解除锁存并重武装起台验证的服务名
+    frame_id: stones_start # 输出 header.frame_id（严格无前导斜杠）
+    child_frame_id: base # 输出 child_frame_id（机身基准点）
+    max_rate_hz: 100.0 # /dog_w1/stones_odom 输出限频上限，单位 Hz（匹配 lida.md 建议并减轻单线程回调压力）
+    # 运行时 map 系到 stones_start 系的 4-DOF 微调偏置（默认全零；现场微移起台时可免重做地图包）
+    map_to_stones:
+      x: 0.0 # 运行时 X 平移微调，单位 m
+      y: 0.0 # 运行时 Y 平移微调，单位 m
+      z: 0.0 # 运行时 Z 平移微调，单位 m
+      yaw_deg: 0.0 # 运行时偏航角微调（保持重力竖直），单位 deg
+    # 平衡严格型安全看门狗门限（任意一项越界立即停发并锁存，需调用 reset_service 或重启恢复）
+    watchdog:
+      latch_on_fault: true # 触发任一故障后锁存停发，防止中途异常跳变恢复
+      lidar_timeout_sec: 0.35 # LiDAR 有效观测断流超时上限，单位 s
+      prior_registration_timeout_sec: 1.2 # 先验地图配准成功间隔超时上限，单位 s
+      max_consecutive_bad_lidar_frames: 3 # 前端连续未更新/低匹配允许的最大帧数，单位 帧（容忍 1-2 帧瞬时遮挡）
+      min_frontend_matches: 20 # 前端单帧有效点面匹配数下限，单位 个
+      max_step_translation_m: 0.06 # 单步机身位置跳变拦截阈值，单位 m
+      max_step_rotation_deg: 5.0 # 单步机身姿态跳变拦截阈值，单位 deg
+      check_clock_age: true # 是否检查消息估计时间相对本机 ROS 时钟的年龄与超前偏差
+      max_stamp_age_sec: 0.08 # 允许最大数据年龄（now - stamp），单位 s（紧于控制器 0.10 s 硬上限）
+      max_stamp_future_sec: 0.015 # 允许最大时间戳超前（stamp - now），单位 s（紧于控制器 0.02 s 硬上限）
+      max_frozen_sec: 0.10 # 估计时间戳停滞冻结判定上限，单位 s
+
+  legacy:
+    enabled: false # 关闭旧 robot_navigation 兼容输出，避免无关话题占用带宽
+    publish_pose: false # 是否发布旧位姿话题
+    publish_twist: false # 是否发布旧速度话题
+    publish_path: false # 是否发布旧路径话题
+    publish_tf: true # 若启用 legacy，是否广播 map->base TF
+    publish_initializing: false # INITIALIZING 期间是否发布旧输出
+    publish_untrusted: false # 不可信时是否发布旧输出
+    pose_topic: /tdt_lio_pose # 旧位姿话题名
+    twist_topic: /tdt_lio_twist # 旧速度话题名
+    path_topic: /tdt_lio_path # 旧路径话题名
+    danger_topic: /LAM_danger_situation # 旧危险码话题名
+    path_period: 0.1 # 旧路径采样周期，单位 s
+    path_max_size: 2000 # 旧路径最大点数，单位 点
+
+  world_cloud:
+    enabled: false # 默认关闭实时世界点云发布（RViz 调试时可开启）
+    publish_period: 0.2 # 世界点云最小发布周期，单位 s
+    publish_initializing: false # INITIALIZING 时是否发布
+    publish_untrusted: false # 不可信时是否发布
+    topic: /localization/lio_world_cloud # 实时世界点云话题名
+
+storage:
+  cloud_cache_mb: 64 # 原始点云缓存上限，单位 MiB
+  submap_cache_mb: 64 # 派生目标子图缓存上限，单位 MiB

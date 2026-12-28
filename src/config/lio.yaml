@@ -1,0 +1,102 @@
+# dog_w1 固定六桩 ZLIO 前端参数配置（倒装 Mid-360 近距高精度）
+
+# 传感器参数
+sensor:
+  gravity: 9.81 # 固定重力模长，单位 m/s²
+  minimum_range: 0.25 # 有效测距下限，单位 m（收紧至 0.25 m 以保留前方近距桩面特征）
+  maximum_range: 15.0 # 有效测距上限，单位 m
+  # 雷达系 3D 自剔除盒：屏蔽自身机身、支架与四腿轮回波，保留前方近距桩面与周围地面
+  # 倒装（base->mid360 roll=180°）时雷达系轴向：+x 向前、+y 向右、+z 向下
+  crop_box:
+    enabled: true # 是否启用自身点云 3D 剔除盒
+    min: [-0.65, -0.34, -0.08] # 剔除盒最小角点 [x_min, y_min, z_min]（雷达系，单位 m）
+    max: [0.22, 0.34, 0.48] # 剔除盒最大角点 [x_max, y_max, z_max]（雷达系，单位 m；x_max 留出前方桩面）
+  # 将雷达系转换到 Mid-360 内部 IMU 系的刚性外参（Livox Mid-360 标称值）
+  body_from_lidar:
+    rotation_xyzw: [0.0, 0.0, 0.0, 1.0] # 雷达系到 IMU 系外参四元数 [x, y, z, w]，无量纲
+    translation: [-0.011, -0.02329, 0.04412] # Mid-360 雷达原点在 IMU 系中的位置 [x, y, z]，单位 m
+
+# 启动初始化参数
+initialization:
+  accel_bias: [0.0, 0.0, 0.0] # IMU 系加速度零偏初值，单位 m/s²
+  accel_bias_std: [0.3, 0.3, 0.3] # 加速度零偏先验各轴标准差，单位 m/s²
+  window_frames: 15 # 参与启动联合估计的扫描帧数，单位 帧
+  seed_imu_samples: 31 # 重力方向初猜所需的 IMU 样本数，单位 个
+  maximum_refinements: 15 # 重去畸变与联合优化的交替轮数上限，单位 次
+  sample_size: 0.05 # 启动常规回波采样体素边长，单位 m（近距六桩细化）
+  fallback_sample_size: 0.04 # 支持不足时的细采样体素边长，单位 m
+  minimum_sampled_points: 1000 # 触发细采样的点数界限，单位 点
+  minimum_directional_support: 0.0 # 最弱方向平面法向支撑下限，无量纲（0.0 允许平地起台初始化）
+  relative_cost_tolerance: [0.05, 0.01] # 粗/细阶段相对代价变化收敛限值，无量纲
+  registration:
+    voxel_size: 0.25 # 启动粗配准质心网格边长，单位 m
+    neighbors: 5 # 局部平面拟合的最近邻点数，单位 点
+    minimum_map_points: 100 # 开始粗配准所需的地图点数，单位 点
+    maximum_iterations: 4 # 每帧粗配准迭代上限，单位 次
+    plane_residual_tolerance: 0.1 # 平面拟合无量纲残差上限，无量纲
+    prior_covariance_scale: 1000.0 # 粗配准先验协方差放大系数，无量纲
+    rotation_tolerance: 0.00017452006980802793 # 旋转增量收敛限值（约 0.01°），单位 rad
+    position_tolerance: 0.00015 # 位置增量收敛限值，单位 m
+    gyro_variance: 0.1 # 粗传播角速度有效方差，单位 rad²/s²
+    accel_variance: 1.0 # 粗传播比力有效方差，单位 m²/s⁴
+    bias_variance: 0.0001 # 原始 IMU 区间偏置变化率有效方差，SI 单位
+    initial_state_variance: 0.0001 # 粗启动位置/旋转/速度先验方差，SI 单位
+    initial_bias_variance: 0.00001 # 粗启动陀螺/加速度零偏先验方差，SI 单位
+  optimization:
+    voxel_size: 0.5 # 启动联合优化根体素边长，单位 m
+    maximum_depth: 2 # 平面体素最大细分深度，单位 层
+    minimum_points: 5 # 拟合平面所需最少支持点数，单位 点
+    minimum_planes: 3 # 启动优化所需最少平面数，单位 个
+    plane_variance: [0.02, 0.0025] # 粗/细阶段平面法向散布方差上限，单位 m²
+    plane_eigenvalue_ratio: 0.25 # 最小/最大特征值比例上限，无量纲
+    plane_middle_ratio: 0.12 # 最小/中间特征值比例上限，无量纲
+    imu_weight: 0.0001 # IMU 代价相对几何代价的权重，无量纲
+    thread_count: 4 # 启动几何求解线程数，单位 个
+    maximum_iterations: 3 # 单次联合优化下降步数上限，单位 次
+    gyro_variance: 0.01 # 预积分角速度有效方差，单位 rad²/s²
+    accel_variance: 1.0 # 预积分比力有效方差，单位 m²/s⁴
+    gyro_bias_psd: 0.0001 # 预积分陀螺零偏随机游走强度，单位 rad²/s³
+    accel_bias_psd: 0.0001 # 预积分加速度零偏随机游走强度，单位 m²/s⁵
+  uncertainty:
+    allow_configured_fallback: true # 协方差数值恢复失败时是否允许使用配置先验方差
+    state_variance: [1.0, 1.0, 1.0, 0.0001, 0.001] # 位置/旋转/速度/两零偏各轴配置方差，SI 单位
+
+# 运行滤波参数
+filter:
+  association_threads: 4 # 点面关联线程数（含主线程），单位 个
+  maximum_iterations: 5 # 单次滤波观测更新最大迭代次数，单位 次
+  convergence_tolerance: 0.001 # 导航状态变化收敛限值，SI 单位
+  gyro_variance: 0.25 # 原始 IMU 区间角速度有效方差，单位 rad²/s²
+  accel_variance: 0.5 # 原始 IMU 区间比力有效方差，单位 m²/s⁴
+  gyro_bias_psd: 0.00000133 # 陀螺零偏随机游走强度，单位 rad²/s³
+  accel_bias_psd: 0.0000215 # 加速度零偏随机游走强度，单位 m²/s⁵
+
+# 平面地图参数（缩小体素以清晰分辨 20 cm × 20 cm 桩面与平台边界）
+map:
+  voxel_size: 0.25 # 地图根体素边长，单位 m
+  maximum_roots: 1000000 # 地图根体素数量上限，单位 个
+  range_sigma: 0.02 # 径向测距标准差，单位 m
+  angle_sigma_degrees: 0.05 # 切向角度标准差，单位 deg
+
+# 自适应采样参数（锁定近距 0.04-0.05 m 精度档位）
+sampling:
+  initial_size: 0.05 # 初始采样体素边长，单位 m
+  minimum_size: 0.04 # 采样体素边长下限，单位 m
+  maximum_size: 0.15 # 采样体素边长上限，单位 m
+  history_size: 5 # 场景尺度平滑历史观测数，单位 帧
+  minimum_points: 1200 # 目标采样点数下限，单位 点
+  maximum_points: 4000 # 目标采样点数上限，单位 点
+  scale_threshold: 15.0 # 距离中位数尺度归一化长度，单位 m
+  exponent: 2.0 # 场景尺度到目标点数的映射指数，无量纲
+  proportional_scale: 0.1 # 比例项相对点数误差尺度，无量纲
+  derivative_scale: 0.2 # 微分项相对误差变化尺度，无量纲
+  proportional_minimum: 0.000001 # 比例增益下限，单位 m/点
+  proportional_maximum: 0.0001 # 比例增益上限，单位 m/点
+  derivative_minimum: 0.000000001 # 微分增益下限，单位 m·s/点
+  derivative_maximum: 0.0000001 # 微分增益上限，单位 m·s/点
+
+# 观测间隔调度参数（兼容 10 Hz 与 20 Hz 雷达发布频率）
+window:
+  maximum_interval: 0.12 # 观测间隔及采样历史跨度上限，单位 s（为 10 Hz 100 ms 扫描预留 20% 抖动裕量，避免拆成 70/30 ms 半帧）
+  minimum_interval: 0.03 # 观测间隔下限，单位 s（允许 20 Hz = 0.05 s 1:1 逐帧更新）
+  normalized_error: 2.0 # 点面噪声归一化后的局部运动外推 RMS 预算，无量纲

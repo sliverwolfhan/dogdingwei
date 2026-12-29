@@ -19,6 +19,7 @@ dogdingwei/
     │   ├── livox_driver.yaml       # 内置 livox_ros_driver2 话题/帧率（10/20 Hz）参数
     │   └── mid360_net.json         # Mid-360 雷达/主机 IP 与 UDP 端口配置（现场可直接修改）
     ├── docs/
+    │   ├── NEWCOMER_NEW_ROBOT_GUIDE.md # 新人/全新机器狗从零跑通全流程指南（硬件/依赖/新狗改参/建图/对齐/验收）
     │   └── SOP_STONES_LOCALIZATION.md  # 完整现场 SOP（网络/时钟/外参/建图/4-DOF 对齐/联调验收）
     ├── maps/                       # 原始建图地图包与 4-DOF 对齐后的场地地图包目录
     ├── localization_interfaces/    # 前端-后端强类型 ROS 2 消息

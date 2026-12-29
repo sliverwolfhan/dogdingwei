@@ -25,13 +25,13 @@ Eigen::Matrix4d makeTransform4Dof(const double tx, const double ty, const double
 std::vector<LandmarkPair> nominalSixStonesLandmarks() {
     return {
         {"start_platform", Eigen::Vector3d::Zero(), Eigen::Vector3d(0.00, 0.00, 0.20)},
-        {"stone_1_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(0.80, 0.20, 0.20)},
-        {"stone_2_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.10, -0.20, 0.20)},
-        {"stone_3_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.40, 0.20, 0.20)},
-        {"stone_4_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.70, -0.20, 0.20)},
-        {"stone_5_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(2.00, 0.20, 0.20)},
-        {"stone_6_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(2.30, -0.20, 0.20)},
-        {"end_platform", Eigen::Vector3d::Zero(), Eigen::Vector3d(3.10, 0.00, 0.20)},
+        {"stone_1_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(0.60, 0.20, 0.20)},
+        {"stone_2_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(0.90, -0.20, 0.20)},
+        {"stone_3_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.20, 0.20, 0.20)},
+        {"stone_4_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.50, -0.20, 0.20)},
+        {"stone_5_left", Eigen::Vector3d::Zero(), Eigen::Vector3d(1.80, 0.20, 0.20)},
+        {"stone_6_right", Eigen::Vector3d::Zero(), Eigen::Vector3d(2.10, -0.20, 0.20)},
+        {"end_platform", Eigen::Vector3d::Zero(), Eigen::Vector3d(2.70, 0.00, 0.20)},
     };
 }
 

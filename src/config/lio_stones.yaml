@@ -1,0 +1,14 @@
+# 梅花桩定位沿用相同的外参和裁剪范围，只调整启动与运行滤波。
+extends: lio.yaml
+initialization:
+  registration:
+    voxel_size: 0.10  # 桩顶边长 0.20 m，粗配准时保留窄侧壁
+  optimization:
+    voxel_size: 0.24
+    plane_variance: [0.0009, 0.0001]  # 粗、细阶段平面散布方差上限，单位 m²
+    plane_middle_ratio: 0.05
+    imu_weight: 0.01  # 降低静止起台时混合平面引入的速度漂移
+filter:
+  convergence_tolerance: 0.0002
+  gyro_variance: 0.0002
+  accel_variance: 0.01

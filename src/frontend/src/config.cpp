@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <filesystem>
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
@@ -205,7 +206,8 @@ void readInitialization(const YAML::Node& node, Config& config) {
         readRegistration(node["registration"], config.initialization.registration);
         readStartupOptimization(node["optimization"], config.initialization.optimization);
     }
-    std::array<double, 3> bias{0, 0, 0};
+    std::array<double, 3> bias;
+    std::copy_n(config.initial_accel_bias.data(), 3, bias.begin());
     read(node, "accel_bias", bias);
     config.initial_accel_bias = Eigen::Map<Vec3>(bias.data());
     std::array<double, 3> deviations;
@@ -410,7 +412,12 @@ void validateMap(const MapConfig& map) {
 /// 加载并规范化 YAML 算法配置。
 Config loadConfig(const std::string& path) {
     try {
-        const auto root = YAML::LoadFile(path);
+        // 场景配置只覆盖初始化与滤波参数。传感器外参、裁剪和地图均来自同一份基础配置。
+        const auto profile = YAML::LoadFile(path);
+        const bool inherit = profile.IsMap() && profile["extends"];
+        const auto root = inherit ? YAML::LoadFile((std::filesystem::path(path).parent_path() /
+                                                    profile["extends"].as<std::string>()).string())
+                                  : profile;
         checkKeys(root, {"sensor", "initialization", "filter", "map", "sampling", "window"});
         require(root, "sensor", "sensor");
         Config config;
@@ -420,6 +427,11 @@ Config loadConfig(const std::string& path) {
         readMap(root["map"], config.map);
         readSampling(root["sampling"], config.sampling);
         readWindow(root["window"], config.window);
+        if (inherit) {
+            checkKeys(profile, {"extends", "initialization", "filter"});
+            readInitialization(profile["initialization"], config);
+            readFilter(profile["filter"], config);
+        }
         return normalizeConfig(std::move(config));
     } catch (const YAML::BadFile&) {
         std::throw_with_nested(std::runtime_error("could not read configuration file: " + path));

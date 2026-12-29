@@ -117,7 +117,19 @@ def test_dogdingwei_yaml_is_single_source_of_truth_and_mapping_disables_stones_o
     assert loc_eval[0]['recovery.automatic_when_lost'] is False
     assert loc_eval[0]['output.stones.enabled'] is True
     assert loc_eval[0]['output.stones.odom_topic'] == '/dog_w1/stones_odom'
-    assert loc_eval[0]['output.stones.max_rate_hz'] == pytest.approx(100.0)
+    assert loc_eval[0]['output.stones.max_rate_hz'] == pytest.approx(200.0)
+    assert loc_eval[0]['output.stones.watchdog.max_stamp_age_sec'] == pytest.approx(0.015)
+    assert loc_eval[0]['output.stones.watchdog.max_stamp_future_sec'] == pytest.approx(0.002)
+    gap_ctx, gap_actions = launch_actions(
+        repo_cfg.with_name('backend_gap.yaml'), mode='localization', prior_map=str(tmp_path),
+        use_sim_time='false', rviz='false')
+    gap = evaluate_parameters(gap_ctx, gap_actions[0]._Node__parameters)[0]
+    assert gap['output.stones.odom_topic'] == '/dog_w1/gap_odom'
+    assert gap['output.stones.frame_id'] == 'gap_start'
+    assert gap['output.stones.reset_service'] == '/dog_w1/gap_reset'
+    assert gap['output.stones.diagnostics_topic'] == '/dog_w1/gap_diagnostics'
+    assert gap['output.stones.max_rate_hz'] == pytest.approx(200.0)
+    assert gap['startup_hint.z'] == pytest.approx(0.606)
     assert loc_eval[0]['output.stones.watchdog.lidar_timeout_sec'] == pytest.approx(0.35)
     assert loc_eval[0]['output.stones.watchdog.prior_registration_timeout_sec'] == pytest.approx(1.2)
     assert loc_eval[0]['output.stones.watchdog.max_step_translation_m'] == pytest.approx(0.06)
@@ -166,15 +178,15 @@ def test_evaluate_stones_odom_gates_diagnostics_and_handles_all_nan_samples(tmp_
         'vx': 0.0, 'vy': 0.0, 'vz': 0.0, 'wx': 0.0, 'wy': 0.0, 'wz': 0.0,
     }
     # 1) 健康里程计 + 含故障锁存/多次重定位的诊断 -> overall_pass 必须为 False
-    #    同时模拟 ROS 时钟前跳但单调时钟间隔严格 10 ms（100 Hz），验证频率与间隔走单调时钟
+    #    同时模拟 ROS 时钟前跳但单调时钟间隔严格 5 ms（200 Hz），验证频率与间隔走单调时钟
     samples = []
     for i in range(10):
-        t_ros = 1_000_000_000 + i * 10_000_000 + (500_000_000 if i >= 5 else 0)
+        t_ros = 1_000_000_000 + i * 5_000_000 + (500_000_000 if i >= 5 else 0)
         samples.append({
             **base,
             'stamp_ns': t_ros - 5_000_000,
             'recv_ns': t_ros,
-            'recv_mono_ns': 2_000_000_000 + i * 10_000_000,
+            'recv_mono_ns': 2_000_000_000 + i * 5_000_000,
         })
     diag_fault = [{'fault_latched': True, 'relocalization_events': 3, 'backend_status': 'NORMAL'}]
     res_fault = mod.evaluate_samples(
@@ -184,16 +196,16 @@ def test_evaluate_stones_odom_gates_diagnostics_and_handles_all_nan_samples(tmp_
     )
     assert res_fault['checks']['target_no_midcourse_fault_or_reloc'] is False
     assert res_fault['overall_pass'] is False
-    assert res_fault['timing']['recv_gap_ms']['max'] == pytest.approx(10.0, abs=1e-6)
-    assert res_fault['timing']['output_hz'] == pytest.approx(100.0, abs=1e-3)
+    assert res_fault['timing']['recv_gap_ms']['max'] == pytest.approx(5.0, abs=1e-6)
+    assert res_fault['timing']['output_hz'] == pytest.approx(200.0, abs=1e-3)
 
     # 2) 全 NaN 样本（含 --reference）不得抛异常崩溃，且有限值/四元数/总判定均为 False
     pos_only_csv = tmp_path / 'ref_pos_only.csv'
     pos_only_csv.write_text('x,y,z\n0.0,0.0,0.32\n', encoding='utf-8')
     nan = float('nan')
     nan_samples = [
-        {**base, 'x': nan, 'stamp_ns': 1_000_000_000 + i * 10_000_000,
-         'recv_ns': 1_005_000_000 + i * 10_000_000, 'recv_mono_ns': 2_000_000_000 + i * 10_000_000}
+        {**base, 'x': nan, 'stamp_ns': 1_000_000_000 + i * 5_000_000,
+         'recv_ns': 1_005_000_000 + i * 5_000_000, 'recv_mono_ns': 2_000_000_000 + i * 5_000_000}
         for i in range(5)
     ]
     res_nan = mod.evaluate_samples(
@@ -203,7 +215,7 @@ def test_evaluate_stones_odom_gates_diagnostics_and_handles_all_nan_samples(tmp_
     )
     assert res_nan['checks']['hard_finite_values'] is False
     assert res_nan['checks']['hard_quat_norm_lt_0_05'] is False
-    assert res_nan['checks']['target_ref_pos_p95_le_0_01m'] is False
+    assert res_nan['checks']['target_ref_pos_p95_le_0_005m'] is False
     assert res_nan['overall_pass'] is False
     assert 'FAIL' in mod.render_markdown_report(res_nan)
 
@@ -212,8 +224,8 @@ def test_evaluate_stones_odom_gates_diagnostics_and_handles_all_nan_samples(tmp_
     blank_att_csv.write_text('x,y,z,roll_deg,pitch_deg,yaw_deg\n0.0,0.0,0.32,,,\n', encoding='utf-8')
     pitched_samples = [
         {**base, 'z': 0.32, 'qy': math.sin(math.radians(6.0)), 'qw': math.cos(math.radians(6.0)),
-         'stamp_ns': 1_000_000_000 + i * 10_000_000,
-         'recv_ns': 1_005_000_000 + i * 10_000_000, 'recv_mono_ns': 2_000_000_000 + i * 10_000_000}
+         'stamp_ns': 1_000_000_000 + i * 5_000_000,
+         'recv_ns': 1_005_000_000 + i * 5_000_000, 'recv_mono_ns': 2_000_000_000 + i * 5_000_000}
         for i in range(6)
     ]
     for csv_file in (pos_only_csv, blank_att_csv):
@@ -222,9 +234,25 @@ def test_evaluate_stones_odom_gates_diagnostics_and_handles_all_nan_samples(tmp_
             field_axis_error_deg=None, max_step_pos_m=0.06, max_step_yaw_deg=5.0,
             lidar_rate_hz=10.0, source_desc='unit_test_pos_only',
         )
-        assert res_pos['checks']['target_ref_pos_p95_le_0_01m'] is True
-        assert 'target_ref_att_p95_le_1_deg' not in res_pos['checks']
+        assert res_pos['checks']['target_ref_pos_p95_le_0_005m'] is True
+        assert 'target_ref_att_p95_le_0_3_deg' not in res_pos['checks']
         assert res_pos['reference']['att_abs_err_deg'] is None
         assert res_pos['overall_pass'] is True
         assert '未提供姿态参考真值' in mod.render_markdown_report(res_pos)
 
+
+    # 沟壑必须拒绝六桩坐标、无效起点、过期或超前样本，且不能用部分参考覆盖冒充全程。
+    opts = dict(stationary=False, ref_csv=None, max_sync_dt_sec=0.002, field_axis_error_deg=None,
+                max_step_pos_m=0.06, max_step_yaw_deg=5.0, lidar_rate_hz=20.0, source_desc='gap',
+                course='gap', require_start_box=True)
+    gap = [{**s, 'frame_id': 'gap_start', 'z': 0.606} for s in samples]
+    assert mod.evaluate_samples(gap, [], **opts)['overall_pass']
+    for change in [{'frame_id': 'stones_start'}, {'x': 0.081},
+                   {'stamp_ns': gap[0]['recv_ns'] - 20_000_001},
+                   {'stamp_ns': gap[0]['recv_ns'] + 2_000_001}]:
+        bad = [{**gap[0], **change}, *gap[1:]]
+        assert not mod.evaluate_samples(bad, [], **opts)['overall_pass']
+    partial = tmp_path / 'partial.csv'
+    partial.write_text('t_sec,x,y,z\n0.995,0,0,0.606\n', encoding='utf-8')
+    opts['ref_csv'] = partial
+    assert not mod.evaluate_samples(gap, [], **opts)['checks']['target_reference_coverage']

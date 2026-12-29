@@ -49,7 +49,7 @@ Alignment4DofResult alignTwoPoints4Dof(const Eigen::Vector3d& start_top_map,
                                        const Eigen::Vector3d& end_top_map,
                                        double platform_top_z = 0.20,
                                        std::optional<double> ground_z_map = std::nullopt,
-                                       double expected_distance_m = 3.10);
+                                       double expected_distance_m = 2.70);
 
 /// 使用闭式 4-DOF（SE(2)+Z）Kabsch 最小二乘对多组地标点对求最优 T_stones_map。
 /// 要求至少 2 组不重合水平点对，输出保证 R*e_z == e_z（零横滚、零俯仰）。

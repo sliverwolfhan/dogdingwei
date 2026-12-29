@@ -73,7 +73,7 @@ def test_overrides_reach_frontend_and_backend_cleanly(mode, tmp_path):
     backend = _include_args(children[1], context)
 
     assert frontend['config'] == fe_cfg
-    assert frontend['output_resolution'] == ('0.15' if mode == 'mapping' else '0.04')
+    assert frontend['output_resolution'] == ('0.15' if mode == 'mapping' else '0.022')
     assert backend['config_file'] == be_cfg
     assert backend['mode'] == mode
     assert backend['prior_map'] == prior
@@ -85,8 +85,8 @@ def test_overrides_reach_frontend_and_backend_cleanly(mode, tmp_path):
 
 
 @pytest.mark.parametrize('driver, freq_override, expected_freq', [
-    ('true', '', 10.0),
-    ('true', '20.0', 20.0),
+    ('true', '', 20.0),
+    ('true', '10.0', 10.0),
     ('false', '', None),
 ])
 def test_driver_toggle_and_publish_freq_override(driver, freq_override, expected_freq):
@@ -168,3 +168,15 @@ def test_driver_xfer_format_and_cli_input_type_stay_synchronized(tmp_path):
     )
     with pytest.raises(ValueError):
         _expand({'driver': 'true', 'driver_config': str(bad_yaml)})
+
+
+@pytest.mark.parametrize('course, filename', [('stones', 'backend_stones.yaml'), ('gap', 'backend_gap.yaml')])
+def test_course_uses_matching_backend(course, filename):
+    context, expanded = _expand({'course': course, 'driver': 'false'})
+    frontend = _include_args(_active_includes(expanded, context)[0], context)
+    assert frontend['config'].endswith('/lio_stones.yaml' if course == 'stones' else '/lio.yaml')
+    assert frontend['output_resolution'] == ('0.022' if course == 'stones' else '0.04')
+    backend = _include_args(_active_includes(expanded, context)[1], context)
+    assert backend['config_file'].endswith('/' + filename)
+    with pytest.raises(ValueError, match='course'):
+        _expand({'course': 'invalid'})

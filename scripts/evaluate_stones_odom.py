@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""dog_w1 六桩定位联调评估脚本（对应 AT_sim2real lida.md §4 / §6 / §7 / §8）。
+"""dog_w1 双场景定位联调评估脚本（对应 AT_sim2real lida.md §4 / §6 / §7 / §8）。
 
 支持两种数据源：
   1. 离线 rosbag2 目录（--bag <bag_dir>），同时解析 /dog_w1/stones_odom 与 /dog_w1/stones_diagnostics；
   2. 在线 ROS 2 实时订阅（--live --duration <sec>），使用与控制器一致的 SensorDataQoS().keep_last(1)。
 
 输出内容：
-  - lida.md §4/§6 控制器硬性检查（frame_id、有限值、四元数模长、接收间隔 <= 100 ms、数据年龄 [-20, 100] ms、全程包络、首帧起台包络）
-  - lida.md §7 联调指标（50–100 Hz 频率、最大间隔 <= 50 ms、年龄 P95 <= 30 ms / max <= 50 ms 且单列负值、连续性与跳变统计）
+  - lida.md §4/§6 控制器硬性检查（frame_id、有限值、四元数模长、接收间隔 <= 20 ms、数据年龄 [-2, 20] ms、全程包络、首帧起台包络）
+  - lida.md §7 联调指标（190–210 Hz 频率、最大间隔 <= 10 ms、年龄 P95 <= 5 ms / max <= 15 ms 且单列负值、连续性与跳变统计）
   - 可选 --stationary 静止漂移与三轴速度 P95 <= 0.02 m/s 评估
-  - 可选 --reference <csv> 独立参考真值位置（<= 0.01 m）与姿态（<= 1°）误差评估
+  - 可选 --reference <csv> 独立参考真值位置（<= 0.005 m）与姿态（<= 0.3°）误差评估
   - 可选 --report-out <path.md|path.json> 导出 lida.md §8 交付报告（未提供动态参考时显式标明动态精度未测）
 """
 
@@ -304,15 +304,15 @@ def evaluate_reference(
             "att_abs_err_deg": (
                 {"roll": nan_stat, "pitch": nan_stat, "yaw": nan_stat} if has_att_any else None
             ),
-            "pass_pos_p95_le_0_01m": False,
-            "pass_att_p95_le_1_deg": False if has_att_any else None,
+            "pass_pos_p95_le_0_005m": False,
+            "pass_att_p95_le_0_3_deg": False if has_att_any else None,
         }
 
     pos_stats = {"x": stats(ex), "y": stats(ey), "z": stats(ez)}
     att_axes = {"roll": stats(eroll), "pitch": stats(epitch), "yaw": stats(eyaw)}
     att_present = any(v is not None for v in att_axes.values())
     att_pass: bool | None = (
-        all(v["p95"] <= 1.0 for v in att_axes.values() if v is not None)
+        all(v["p95"] <= 0.3 for v in att_axes.values() if v is not None)
         if att_present
         else None
     )
@@ -323,10 +323,10 @@ def evaluate_reference(
         "has_attitude_reference": att_present,
         "pos_abs_err_m": pos_stats,
         "att_abs_err_deg": att_axes if att_present else None,
-        "pass_pos_p95_le_0_01m": all(
-            v is not None and v["p95"] <= 0.01 for v in pos_stats.values()
+        "pass_pos_p95_le_0_005m": all(
+            v is not None and v["p95"] <= 0.005 for v in pos_stats.values()
         ),
-        "pass_att_p95_le_1_deg": att_pass,
+        "pass_att_p95_le_0_3_deg": att_pass,
     }
 
 
@@ -343,6 +343,7 @@ def evaluate_samples(
     lidar_rate_hz: float,
     source_desc: str,
     require_start_box: bool = False,
+    course: str = "stones",
 ) -> dict[str, Any]:
     if len(odom_samples) < 2:
         raise ValueError(f"有效里程计样本数不足 ({len(odom_samples)} < 2)，无法评估")
@@ -369,9 +370,9 @@ def evaluate_samples(
         for idx in neg_age_indices[:20]
     ]
 
-    age_hard_violations = int(np.sum((age_ms < -20.0) | (age_ms > 100.0)))
-    gap_target_violations = int(np.sum(dt_recv_ms > 50.0))
-    gap_hard_violations = int(np.sum(dt_recv_ms > 100.0))
+    age_hard_violations = int(np.sum((age_ms < -2.0) | (age_ms > 20.0)))
+    gap_target_violations = int(np.sum(dt_recv_ms > 10.0))
+    gap_hard_violations = int(np.sum(dt_recv_ms > 20.0))
 
     bad_frame_id = 0
     bad_child_frame_id = 0
@@ -394,7 +395,7 @@ def evaluate_samples(
     last_finite: dict[str, Any] | None = None
 
     for i, s in enumerate(odom_samples):
-        if s["frame_id"] != "stones_start":
+        if s["frame_id"] != f"{course}_start":
             bad_frame_id += 1
         if s["child_frame_id"] != "base":
             bad_child_frame_id += 1
@@ -463,7 +464,7 @@ def evaluate_samples(
         R0 = quat_to_rotmat(first["qx"], first["qy"], first["qz"], first["qw"])
         fx0, fy0 = float(R0[0, 0]), float(R0[1, 0])
         start_box_ok = (
-            (-0.08 <= first["x"] <= 0.31)
+            (-0.08 <= first["x"] <= 0.08)
             and (abs(first["y"]) <= 0.09)
             and (0.28 <= first["z"] <= 0.75)
             and (fx0 >= 0.90)
@@ -542,19 +543,19 @@ def evaluate_samples(
     }
 
     checks: dict[str, bool] = {
-        "hard_frame_id_stones_start": bad_frame_id == 0,
+        f"hard_frame_id_{course}_start": bad_frame_id == 0,
         "hard_child_frame_id_base": bad_child_frame_id == 0,
         "hard_finite_values": (non_finite_count == 0 and len(xs) > 0),
         "hard_quat_norm_lt_0_05": (len(xs) > 0 and bad_quat_norm == 0),
-        "hard_recv_gap_le_100ms": gap_hard_violations == 0,
-        "hard_data_age_in_minus20_to_100ms": age_hard_violations == 0,
+        "hard_recv_gap_le_20ms": gap_hard_violations == 0,
+        "hard_data_age_in_minus2_to_20ms": age_hard_violations == 0,
         "hard_corridor_y_z": (
             len(xs) > 0 and corridor_y_violations == 0 and corridor_z_violations == 0
         ),
-        "target_rate_50_to_100hz": (48.0 <= hz <= 105.0),
-        "target_max_gap_le_50ms": gap_target_violations == 0,
-        "target_age_p95_le_30ms": float(np.percentile(age_ms, 95)) <= 30.0,
-        "target_age_max_le_50ms": float(np.max(age_ms)) <= 50.0,
+        "target_rate_190_to_210hz": (190.0 <= hz <= 210.0),
+        "target_max_gap_le_10ms": gap_target_violations == 0,
+        "target_age_p95_le_5ms": float(np.percentile(age_ms, 95)) <= 5.0,
+        "target_age_max_le_15ms": float(np.max(age_ms)) <= 15.0,
         "target_no_timestamp_rollback": stamp_rollback_count == 0,
         "target_no_frozen_timestamp": stamp_frozen_count == 0,
         "target_no_step_jumps": (step_pos_jumps == 0 and step_rot_jumps == 0),
@@ -569,14 +570,15 @@ def evaluate_samples(
     if stationary_report is not None:
         checks["target_stationary_vel_p95_le_0_02mps"] = stationary_report["pass_vel_p95_le_0_02mps"]
     if ref_report is not None:
-        checks["target_ref_pos_p95_le_0_01m"] = ref_report["pass_pos_p95_le_0_01m"]
-        if ref_report["pass_att_p95_le_1_deg"] is not None:
-            checks["target_ref_att_p95_le_1_deg"] = ref_report["pass_att_p95_le_1_deg"]
+        checks["target_reference_coverage"] = ref_report["matched_samples"] == len(finite_samples)
+        checks["target_ref_pos_p95_le_0_005m"] = ref_report["pass_pos_p95_le_0_005m"]
+        if ref_report["pass_att_p95_le_0_3_deg"] is not None:
+            checks["target_ref_att_p95_le_0_3_deg"] = ref_report["pass_att_p95_le_0_3_deg"]
     if field_axis_error_deg is not None:
         checks["target_field_axis_error_le_0_18deg"] = abs(field_axis_error_deg) <= 0.18
 
     dynamic_accuracy_status = (
-        "已通过同步参考真值评估"
+        "已与同步参考真值对比，结果见精度分项"
         if (ref_report is not None and ref_report["mode"] == "time_synchronized_reference")
         else "未测（仅提供静态标记或无独立动态参考真值）"
     )
@@ -585,7 +587,7 @@ def evaluate_samples(
         "metadata": {
             "source": source_desc,
             "reference_point": "base (URDF 机身基准点，含倒装 Mid-360 与内部 IMU 杆臂补偿)",
-            "frame_id": "stones_start",
+            "frame_id": f"{course}_start",
             "child_frame_id": "base",
             "effective_lidar_observation_hz_nominal": lidar_rate_hz,
             "fusion_output_hz_measured": round(hz, 2),
@@ -599,8 +601,8 @@ def evaluate_samples(
                 "p50": float(np.percentile(dt_recv_ms, 50)),
                 "p95": float(np.percentile(dt_recv_ms, 95)),
                 "max": float(np.max(dt_recv_ms)),
-                "gt_50ms_count": gap_target_violations,
-                "gt_100ms_count": gap_hard_violations,
+                "gt_10ms_count": gap_target_violations,
+                "gt_20ms_count": gap_hard_violations,
             },
             "data_age_ms": {
                 "min": float(np.min(age_ms)),
@@ -658,7 +660,7 @@ def render_markdown_report(result: dict[str, Any]) -> str:
     )
 
     lines = [
-        "# dog_w1 六桩定位联调评估报告",
+        "# dog_w1 双场景定位联调评估报告",
         "",
         "## 1. 基础声明（lida.md §8）",
         f"- **数据源**: `{meta['source']}`",
@@ -672,16 +674,16 @@ def render_markdown_report(result: dict[str, Any]) -> str:
         "| 指标 | 实测值 | 建议目标 / 硬限 |",
         "| --- | --- | --- |",
         f"| 样本数 / 时长 | {t['sample_count']} 帧 / {t['duration_sec']:.2f} s | — |",
-        f"| 输出频率 | {t['output_hz']:.2f} Hz | 50–100 Hz |",
-        f"| 接收间隔 P50 / P95 / Max | {gap['p50']:.2f} / {gap['p95']:.2f} / {gap['max']:.2f} ms | Max ≤ 50 ms（硬限 ≤ 100 ms） |",
-        f"| 数据年龄 P50 / P95 / Max | {age['p50']:.2f} / {age['p95']:.2f} / {age['max']:.2f} ms | P95 ≤ 30 ms，Max ≤ 50 ms（硬限 [-20, 100] ms） |",
-        f"| 负年龄帧（单列） | {age['negative_age_count']} 帧（最小 {neg_min_str} ms） | 应无超前负值（硬限 ≥ -20 ms） |",
+        f"| 输出频率 | {t['output_hz']:.2f} Hz | 190–210 Hz |",
+        f"| 接收间隔 P50 / P95 / Max | {gap['p50']:.2f} / {gap['p95']:.2f} / {gap['max']:.2f} ms | Max ≤ 10 ms（硬限 ≤ 20 ms） |",
+        f"| 数据年龄 P50 / P95 / Max | {age['p50']:.2f} / {age['p95']:.2f} / {age['max']:.2f} ms | P95 ≤ 5 ms，Max ≤ 15 ms（硬限 [-2, 20] ms） |",
+        f"| 负年龄帧（单列） | {age['negative_age_count']} 帧（最小 {neg_min_str} ms） | 应无超前负值（硬限 ≥ -2 ms） |",
         "",
         "## 3. 消息契约与连续性",
-        f"- `frame_id != stones_start`: {c['bad_frame_id']}， `child_frame_id != base`: {c['bad_child_frame_id']}",
+        f"- `frame_id != {meta['frame_id']}`: {c['bad_frame_id']}， `child_frame_id != base`: {c['bad_child_frame_id']}",
         f"- 非有限值帧: {c['non_finite_count']}，四元数模长偏差最大: {c['max_quat_norm_err']:.6f}（超 0.05 帧数: {c['bad_quat_norm']}）",
         f"- 全程包络超界: `|y|>0.25`={c['corridor_y_violations']}，`z∉[0.28,0.75]`={c['corridor_z_violations']}",
-        f"- 首帧起台检查（x∈[-0.08,0.31], |y|≤0.09, fx≥0.90, |fy|≤0.18）: {'通过' if c['first_frame_start_box_ok'] else '未满足（若非起台录包请忽略）'}",
+        f"- 首帧起台检查（x∈[-0.08,0.08], |y|≤0.09, fx≥0.90, |fy|≤0.18）: {'通过' if c['first_frame_start_box_ok'] else '未满足（若非起台录包请忽略）'}",
         f"- 时间倒退: {c['stamp_rollback_count']}，时间冻结: {c['stamp_frozen_count']}，位置跳变: {c['step_pos_jumps_gt_threshold']}（最大步进 {c['max_step_pos_m']:.4f} m），姿态跳变: {c['step_rot_jumps_gt_threshold']}（最大步进 {c['max_step_rot_deg']:.2f}°）",
         f"- 诊断摘要: 收到 {result['diagnostics']['count']} 条，状态={result['diagnostics']['statuses']}，累计重定位={result['diagnostics']['max_relocalization_events']}，锁存故障次数={result['diagnostics']['fault_latched_events']}，原因={result['diagnostics']['fault_reasons']}",
     ]
@@ -703,13 +705,13 @@ def render_markdown_report(result: dict[str, Any]) -> str:
         lines += [
             "",
             f"## 5. 独立参考精度（模式: `{ref['mode']}`，匹配样本 {ref['matched_samples']}）",
-            f"- 位置绝对误差 P95 (x, y, z): ({ref['pos_abs_err_m']['x']['p95']:.4f}, {ref['pos_abs_err_m']['y']['p95']:.4f}, {ref['pos_abs_err_m']['z']['p95']:.4f}) m（目标 ≤ 0.01 m）",
+            f"- 位置绝对误差 P95 (x, y, z): ({ref['pos_abs_err_m']['x']['p95']:.4f}, {ref['pos_abs_err_m']['y']['p95']:.4f}, {ref['pos_abs_err_m']['z']['p95']:.4f}) m（目标 ≤ 0.005 m）",
             f"- 位置绝对误差 Max (x, y, z): ({ref['pos_abs_err_m']['x']['max']:.4f}, {ref['pos_abs_err_m']['y']['max']:.4f}, {ref['pos_abs_err_m']['z']['max']:.4f}) m",
         ]
         if att is not None:
             fmt_att = lambda axis: (f"{att[axis]['p95']:.3f}°" if att.get(axis) is not None else "未提供")
             lines.append(
-                f"- 姿态绝对误差 P95 (roll, pitch, yaw): ({fmt_att('roll')}, {fmt_att('pitch')}, {fmt_att('yaw')})（目标 ≤ 1.0°）"
+                f"- 姿态绝对误差 P95 (roll, pitch, yaw): ({fmt_att('roll')}, {fmt_att('pitch')}, {fmt_att('yaw')})（目标 ≤ 0.3°）"
             )
         else:
             lines.append("- 姿态绝对误差: 未提供姿态参考真值（仅评估位置）")
@@ -723,21 +725,22 @@ def render_markdown_report(result: dict[str, Any]) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="评估 /dog_w1/stones_odom 是否满足 AT_sim2real lida.md §4/§6/§7/§8 指标"
+        description="评估梅花桩或沟壑定位输出的时序、坐标与精度"
     )
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--bag", type=Path, help="离线 rosbag2 目录路径")
     src.add_argument("--live", action="store_true", help="实时订阅 ROS 2 话题评估")
     parser.add_argument("--duration", type=float, default=10.0, help="--live 模式采集时长（秒）")
-    parser.add_argument("--odom-topic", default="/dog_w1/stones_odom", help="定位里程计话题")
-    parser.add_argument("--diag-topic", default="/dog_w1/stones_diagnostics", help="诊断 JSON 话题")
+    parser.add_argument("--course", choices=["gap", "stones"], default="stones")
+    parser.add_argument("--odom-topic", help="定位里程计话题")
+    parser.add_argument("--diag-topic", help="诊断 JSON 话题")
     parser.add_argument("--stationary", action="store_true", help="启用静止漂移与三轴速度 P95 评估")
     parser.add_argument("--reference", type=Path, default=None, help="独立参考真值 CSV（静态单行或含 t_sec 列）")
-    parser.add_argument("--max-sync-dt", type=float, default=0.05, help="参考真值时间匹配最大差（秒）")
+    parser.add_argument("--max-sync-dt", type=float, default=0.005, help="参考真值时间匹配最大差（秒）")
     parser.add_argument("--field-axis-error-deg", type=float, default=None, help="实测场地轴线偏角（deg，目标 ≤ 0.18°）")
     parser.add_argument("--max-step-pos", type=float, default=0.06, help="单步位置跳变判定阈值（m）")
     parser.add_argument("--max-step-yaw", type=float, default=5.0, help="单步姿态跳变判定阈值（deg）")
-    parser.add_argument("--lidar-rate", type=float, default=10.0, help="报告中注明的点云观测标称频率（Hz）")
+    parser.add_argument("--lidar-rate", type=float, default=20.0, help="报告中注明的点云观测标称频率（Hz）")
     parser.add_argument(
         "--require-start-box",
         action="store_true",
@@ -749,6 +752,8 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    args.odom_topic = args.odom_topic or f"/dog_w1/{args.course}_odom"
+    args.diag_topic = args.diag_topic or f"/dog_w1/{args.course}_diagnostics"
     if args.bag is not None:
         if not args.bag.exists():
             print(f"错误: rosbag2 路径不存在: {args.bag}", file=sys.stderr)
@@ -771,6 +776,7 @@ def main() -> int:
             max_step_yaw_deg=args.max_step_yaw,
             lidar_rate_hz=args.lidar_rate,
             source_desc=source_desc,
+            course=args.course,
             require_start_box=args.require_start_box,
         )
     except ValueError as exc:

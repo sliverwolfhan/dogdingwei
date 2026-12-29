@@ -168,12 +168,13 @@ struct KeyframeMap::SpatialIndex {
                                                    : 0;
 #if defined(NANOFLANN_VERSION) && (NANOFLANN_VERSION >= 0x150)
         std::vector<nanoflann::ResultItem<std::size_t, double>> hits;
-        tree->radiusSearch(p.data(), bound + margin, hits, nanoflann::SearchParameters());
+        const auto hit_count = tree->radiusSearch(p.data(), bound + margin, hits, nanoflann::SearchParameters());
 #else
         std::vector<std::pair<std::size_t, double>> hits;
-        tree->radiusSearch(p.data(), bound + margin, hits, nanoflann::SearchParams());
+        const auto hit_count = tree->radiusSearch(p.data(), bound + margin, hits, nanoflann::SearchParams());
 #endif
         std::vector<std::pair<double, std::size_t>> exact;
+        exact.reserve(hit_count);
         const double radius2 =
             radius > 0 ? radius * radius : std::numeric_limits<double>::infinity();
         for (const auto& hit : hits) {

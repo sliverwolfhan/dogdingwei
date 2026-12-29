@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <functional>
 #include <limits>
 
@@ -24,6 +25,19 @@ TEST(Configuration, RepositoryConfigurationIsValidAndExtrinsicIsNormalized) {
                config.body_from_lidar.rotation.toRotationMatrix())
                   .norm(),
               1e-12);
+}
+
+TEST(Configuration, StonesKeepsSensorCalibrationAndOverridesEstimation) {
+    const Config base = loadConfig(ZLIO_TEST_CONFIG);
+    const Config stones = loadConfig(
+        (std::filesystem::path(ZLIO_TEST_CONFIG).parent_path() / "lio_stones.yaml").string());
+    EXPECT_EQ(stones.body_from_lidar.position, base.body_from_lidar.position);
+    EXPECT_EQ(stones.initial_accel_bias, base.initial_accel_bias);
+    EXPECT_EQ(stones.map.voxel_size, base.map.voxel_size);
+    EXPECT_EQ(stones.initialization.window_frames, base.initialization.window_frames);
+    EXPECT_DOUBLE_EQ(stones.initialization.registration.voxel_size, .10);
+    EXPECT_DOUBLE_EQ(stones.initialization.optimization.imu_weight, .01);
+    EXPECT_DOUBLE_EQ(stones.noise.accel_sample_variance, .01);
 }
 
 using InvalidConfig = std::function<void(Config&)>;

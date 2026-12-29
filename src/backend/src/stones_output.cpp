@@ -26,7 +26,7 @@ void evaluateStonesEnvelope(const Eigen::Vector3d& position,
     const bool corridor = std::abs(position.y()) <= 0.25 && position.z() >= 0.28 &&
                           position.z() <= 0.75;
     const Eigen::Vector3d forward = orientation.toRotationMatrix() * Eigen::Vector3d::UnitX();
-    const bool start_box = corridor && position.x() >= -0.08 && position.x() <= 0.31 &&
+    const bool start_box = corridor && std::abs(position.x()) <= 0.08 &&
                            std::abs(position.y()) <= 0.09 && forward.x() >= 0.90 &&
                            std::abs(forward.y()) <= 0.18;
     if (within_corridor != nullptr) {
@@ -418,7 +418,7 @@ void StonesWatchdog::evaluatePrediction(const StonesEvaluationInput& input,
     last_within_corridor_ = state.within_corridor;
     last_within_start_box_ = state.within_start_box;
 
-    // 7. 限频门控（默认 100 Hz，留出 10% 抖动容差确保 200 Hz IMU 下稳定输出 100 Hz）。
+    // 7. 限频门控（默认 200 Hz，留出 10% 抖动容差）。
     if (config_.max_rate_hz > 0.0 && has_last_published_) {
         const double min_interval_sec = 1.0 / config_.max_rate_hz;
         const double jitter_tolerance_sec = std::min(0.0015, 0.10 * min_interval_sec);

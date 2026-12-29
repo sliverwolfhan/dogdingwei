@@ -1,0 +1,15 @@
+# 六桩近距离定位。提高桩侧壁点密度，避免混入桩顶或地面。
+extends: backend.yaml
+prior_map:
+  voxel_resolution: 0.020
+trajectory:
+  keyframe:
+    max_interval: 0.049
+registration:
+  voxel_resolution: 0.022
+  max_plane_neighbor_distance: 0.115
+  huber_delta: 0.004
+  plane_knn: 10
+  max_plane_eigenvalue_ratio: 0.008
+tracking:
+  target_keyframes: 10

@@ -492,7 +492,7 @@ TEST(StonesAlignment4Dof, TwoPointAlignmentStrictlyPreservesGravityVertical) {
     const Eigen::Matrix4d T_inv = T_true.inverse();
 
     Eigen::Vector3d start_map = (T_inv * Eigen::Vector4d(0.0, 0.0, 0.20, 1.0)).head<3>();
-    Eigen::Vector3d end_map = (T_inv * Eigen::Vector4d(3.10, 0.0, 0.20, 1.0)).head<3>();
+    Eigen::Vector3d end_map = (T_inv * Eigen::Vector4d(2.70, 0.0, 0.20, 1.0)).head<3>();
     // 注入 Z 噪声明确测试重力保持（不应产生 pitch/roll）
     start_map.z() += 0.004;
     end_map.z() -= 0.006;
@@ -508,7 +508,7 @@ TEST(StonesAlignment4Dof, TwoPointAlignmentStrictlyPreservesGravityVertical) {
     const Eigen::Vector3d mapped_end = (res.T_stones_map * end_map.homogeneous()).head<3>();
     EXPECT_NEAR(mapped_start.x(), 0.0, 1e-12);
     EXPECT_NEAR(mapped_start.y(), 0.0, 1e-12);
-    EXPECT_NEAR(mapped_end.x(), 3.10, 1e-12);
+    EXPECT_NEAR(mapped_end.x(), 2.70, 1e-12);
     EXPECT_NEAR(mapped_end.y(), 0.0, 1e-12);
 }
 

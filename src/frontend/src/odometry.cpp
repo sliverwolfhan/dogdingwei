@@ -104,6 +104,14 @@ std::optional<Time> Odometry::posteriorWatermark() const {
 void Odometry::acceptInitialization(const InitializationResult& result, Time end) {
     if (result.map.empty())
         throw std::logic_error("initialization handover requires an accepted seed map");
+    if (result.range_sigma != config_.map.range_sigma) {
+        // 低散布时采用更保守的传播方差，让点面观测更快校正 IMU 漂移。
+        config_.noise.gyro_sample_variance = std::max(config_.noise.gyro_sample_variance, 1e-5);
+        config_.noise.accel_sample_variance = std::max(config_.noise.accel_sample_variance, 0.0025);
+        config_.map.range_sigma = result.range_sigma;
+        observations_ = std::make_unique<Preparation>(config_);
+        observations_->setOutputResolution(output_resolution_);
+    }
     filter_.reset(result.estimate.state, result.estimate.covariance);
     gravity_ = result.gravity;
     map_.insert(result.map);

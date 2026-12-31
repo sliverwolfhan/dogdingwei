@@ -1,4 +1,4 @@
-"""验证 dogdingwei 组合启动入口对驱动开关、10/20 Hz 频率覆盖及前后端参数传递的约束。"""
+"""验证 dogdingwei 组合启动入口对驱动开关、10/20/25 Hz 频率覆盖及前后端参数传递的约束。"""
 
 import importlib.util
 from pathlib import Path
@@ -84,13 +84,14 @@ def test_overrides_reach_frontend_and_backend_cleanly(mode, tmp_path):
         assert set(passed) <= declared
 
 
-@pytest.mark.parametrize('driver, freq_override, expected_freq', [
-    ('true', '', 20.0),
-    ('true', '10.0', 10.0),
-    ('false', '', None),
+@pytest.mark.parametrize('driver, freq_override, expected_freq, course', [
+    ('true', '', 25.0, 'stones'),
+    ('true', '', 20.0, 'gap'),
+    ('true', '10.0', 10.0, 'stones'),
+    ('false', '', None, 'stones'),
 ])
-def test_driver_toggle_and_publish_freq_override(driver, freq_override, expected_freq):
-    overrides = {'driver': driver}
+def test_driver_toggle_and_publish_freq_override(driver, freq_override, expected_freq, course):
+    overrides = {'driver': driver, 'course': course}
     if freq_override:
         overrides['publish_freq'] = freq_override
 

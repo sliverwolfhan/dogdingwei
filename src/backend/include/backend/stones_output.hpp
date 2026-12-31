@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Eigen/Dense>
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -29,6 +30,8 @@ struct PriorRegistrationStats {
     double last_delta_translation = 0.0;
     double last_delta_rotation_rad = 0.0;
     double last_nis = 0.0;
+    // 只记录已提交的跟踪修正，排除初始对齐及重定位。
+    std::array<double, 3> tracking_corrections_m{};
 };
 
 /// 六桩安全看门狗的全部可调门限（均通过 YAML 覆盖）。
@@ -44,6 +47,8 @@ struct StonesWatchdogConfig {
     double max_stamp_age_sec = 0.015;
     double max_stamp_future_sec = 0.002;
     double max_frozen_sec = 0.10;
+    double max_prior_correction_m = 0.0;
+    double max_prior_rmse_m = 0.0;
 };
 
 /// dog_w1 六桩原生里程计与诊断输出配置。

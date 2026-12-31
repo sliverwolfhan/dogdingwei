@@ -191,10 +191,11 @@ void readStartupOptimization(const YAML::Node& node, StartupOptimizationConfig& 
 /// 读取启动窗口、偏置和求解设置。
 void readInitialization(const YAML::Node& node, Config& config) {
     checkKeys(node, {"accel_bias", "accel_bias_std", "uncertainty", "registration", "optimization",
-                     "window_frames", "seed_imu_samples", "maximum_refinements", "sample_size",
-                     "fallback_sample_size", "minimum_sampled_points",
+                     "window_frames", "stationary_start", "seed_imu_samples", "maximum_refinements",
+                     "sample_size", "fallback_sample_size", "minimum_sampled_points",
                      "minimum_directional_support", "relative_cost_tolerance"});
     read(node, "window_frames", config.initialization.window_frames);
+    read(node, "stationary_start", config.initialization.stationary_start);
     read(node, "seed_imu_samples", config.initialization.seed_imu_samples);
     read(node, "maximum_refinements", config.initialization.maximum_refinements);
     read(node, "sample_size", config.initialization.sample_size);
@@ -428,9 +429,11 @@ Config loadConfig(const std::string& path) {
         readSampling(root["sampling"], config.sampling);
         readWindow(root["window"], config.window);
         if (inherit) {
-            checkKeys(profile, {"extends", "initialization", "filter"});
+            checkKeys(profile, {"extends", "initialization", "filter", "map", "window"});
             readInitialization(profile["initialization"], config);
             readFilter(profile["filter"], config);
+            readMap(profile["map"], config.map);
+            readWindow(profile["window"], config.window);
         }
         return normalizeConfig(std::move(config));
     } catch (const YAML::BadFile&) {

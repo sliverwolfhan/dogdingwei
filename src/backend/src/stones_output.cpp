@@ -186,6 +186,28 @@ bool StonesWatchdog::checkTimeoutConditions(const std::int64_t steady_now_ns,
         }
     }
 
+    if (prior_map_enabled_ && !prior_stats.last_accepted_steady.isZero()) {
+        const auto& corrections = prior_stats.tracking_corrections_m;
+        const double limit = config_.watchdog.max_prior_correction_m;
+        const double rmse_limit = config_.watchdog.max_prior_rmse_m;
+        // 在后端提交时滚动窗口，避免高频 IMU 预测重复计数同一帧。
+        const bool unstable = limit > 0.0 &&
+            (!std::isfinite(corrections[0]) || corrections[0] > limit ||
+             *std::min_element(corrections.begin(), corrections.end()) > 0.5 * limit);
+        const bool poor_fit = rmse_limit > 0.0 &&
+            (!std::isfinite(prior_stats.last_rmse) || prior_stats.last_rmse > rmse_limit);
+        if (unstable || poor_fit) {
+            if (reason != nullptr) {
+                std::ostringstream oss;
+                oss << "prior scan-to-map quality fault (rmse=" << prior_stats.last_rmse
+                    << " m, recent corrections=" << corrections[0] << ", " << corrections[1]
+                    << ", " << corrections[2] << " m)";
+                *reason = oss.str();
+            }
+            return true;
+        }
+    }
+
     if (prior_map_enabled_ && config_.watchdog.prior_registration_timeout_sec > 0.0) {
         const std::int64_t prior_ref_ns = prior_stats.last_accepted_steady.isZero()
                                               ? armed_steady_ns_
@@ -284,6 +306,17 @@ void StonesWatchdog::evaluatePrediction(const StonesEvaluationInput& input,
 
     // 2. 首次进入可信状态时武装看门狗；已武装后若发生非预期 epoch 切换（中途重置），立即拦截锁存。
     if (!armed_) {
+        const double limit = config_.watchdog.max_prior_correction_m;
+        if (prior_map_enabled_ && limit > 0.0) {
+            const auto& recent = input.prior_stats.tracking_corrections_m;
+            if (input.prior_stats.last_accepted_steady.isZero() ||
+                !std::all_of(recent.begin(), recent.end(), [limit](double distance) {
+                    return distance >= 0.0 && distance <= 0.5 * limit;
+                })) {
+                decision->reason = "waiting for three stable prior corrections";
+                return;
+            }
+        }
         armed_ = true;
         armed_epoch_ = input.epoch;
         armed_steady_ns_ = input.steady_now_ns;

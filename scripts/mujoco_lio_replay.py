@@ -21,13 +21,22 @@ parser = argparse.ArgumentParser()
 parser.add_argument("course", choices=["gap", "stones"])
 parser.add_argument("output", type=Path)
 parser.add_argument("--prepare", action="store_true", help="独立采集静态先验并创建仿真地图包")
+parser.add_argument("--survey-sides", action="store_true", help="仅建图时增加桩列两侧的静态扫描，补充侧壁约束")
 parser.add_argument("--offline", action="store_true", help="与 --prepare 一起使用，另外生成离线传感器序列")
 parser.add_argument("--closed-loop", action="store_true", help="运行实际定位前后端和独立动力学控制器")
 parser.add_argument("--seed", type=int, default=725)
 parser.add_argument("--sim", type=Path, default=Path(__file__).resolve().parents[2] / "AT_sim2real")
+parser.add_argument("--realtime", action="store_true", help="按 5 ms 传感器节拍尽量实时回放，保留断流保护")
+parser.add_argument("--cloud-hz", type=int, choices=(20, 25, 50), help="闭环雷达整帧打包频率，保持每秒射线数不变")
+parser.add_argument("--perturb", action="store_true", help="随机起点 ±20 mm、偏航 ±3°、摩擦 0.70～1.00")
+parser.add_argument("--sensor", nargs=2, type=float, metavar=("RANGE_MM", "DROP"), help="测距标准差、整帧点云丢失率，同时添加 IMU 偏置和白噪声")
 args = parser.parse_args()
+if (args.perturb or args.sensor or args.realtime or args.cloud_hz) and not args.closed_loop:
+    parser.error("扰动仅用于 --closed-loop")
 course = args.course
 folder = args.output.resolve() / course
+if args.survey_sides and (not args.prepare or course!="stones"):
+    parser.error("--survey-sides 仅用于梅花桩 --prepare")
 if args.offline and not args.prepare:
     parser.error("--offline 需要 --prepare")
 origin = np.array([3.18, 1.9, 0.] if course == "stones" else [-6., -2., 0.])
@@ -58,12 +67,18 @@ if args.prepare:
     n = 1000
     ids, distances = np.empty(n, np.int32), np.empty(n)
     clouds, prior = [], []
-    for i in range(-180, len(q)):
-        angle = rng.uniform(-np.pi, np.pi, n)
-        elev = rng.uniform(-.12, .90, n)
+    # 保持原来两次中线采样的随机序列，补扫使用另一条随机序列。
+    survey = np.random.default_rng(726)
+    for i in range(-900 if args.survey_sides else -180, len(q)):
+        gen = survey if i < -180 else rng
+        angle = gen.uniform(-np.pi, np.pi, n)
+        elev = gen.uniform(-.12, .90, n)
         vec = np.c_[np.cos(elev) * np.cos(angle), np.cos(elev) * np.sin(angle), np.sin(elev)]
         if i < 0:
             xyz = origin + [(-i % 90) / 89 * (2.7 if course == "stones" else 1.16), 0., (.65 if course == "stones" else .81) + .12 * (i < -90)]
+            if i < -180:
+                strip = (-i-181)//90
+                xyz = origin + [(-i % 90)/89*3., (.42 if strip < 4 else -.42), .48+.10*(strip%4)]
             rays = vec * [1., -1., -1.]
         else:
             xyz = q[i, :3] + base[i].apply([.15, 0., .20])
@@ -71,7 +86,11 @@ if args.prepare:
         mj.mj_multiRay(model, data, xyz, rays.ravel(), groups, 1, -1, ids, distances, n, 15.)
         valid = (distances > .25) & (distances < 15.)
         if i < 0:
-            prior.append((xyz - origin) + rays[valid] * distances[valid, None])
+            points = (xyz - origin) + rays[valid] * distances[valid, None]
+            if i < -180:
+                # 两侧补扫只取地面与桩顶之间的立面，避免水平面重复采样拖慢重定位。
+                points = points[(points[:, 2] > .005) & (points[:, 2] < .195)]
+            prior.append(points)
         else:
             points = np.zeros(valid.sum(), dtype=[("xyz", "<f4", 3), ("offset_time", "<u4")])
             points["xyz"] = vec[valid] * distances[valid, None]
@@ -116,8 +135,28 @@ if args.closed_loop:
             if launch.poll() is not None:
                 raise SystemExit(f"定位节点启动失败，检查 {log.name}")
             cmd = [str(runner)] + (["--stones"] if course == "stones" else [])
-            result = subprocess.run(cmd + ["--lio", "1", str(args.seed), str(trace)],
-                                    stdout=task_log, stderr=subprocess.STDOUT, timeout=150)
+            cmd.append("--lio")
+            if args.realtime:
+                cmd.append("--realtime")
+            cmd.extend(["--cloud-hz", str(args.cloud_hz or (25 if course == "stones" else 20))])
+            if args.perturb:
+                cmd.append("--perturb")
+            if args.sensor:
+                cmd.extend(["--sensor", *map(str, args.sensor)])
+            result = subprocess.Popen(cmd + ["1", str(args.seed), str(trace)],
+                                      stdout=task_log, stderr=subprocess.STDOUT)
+            # 物理步结束后传感器立即停发，勿将 ROS 析构耗时算成运动期间的断流。
+            # 仍检查全部定位日志和仿真退出码，任何已发生的锁存都判为失败。
+            deadline = time.monotonic() + 150.
+            with Path(task_log.name).open() as status:
+                while result.poll() is None:
+                    if time.monotonic() >= deadline:
+                        result.kill()
+                        result.wait()
+                        raise subprocess.TimeoutExpired(cmd, 150)
+                    if any(line.startswith("通过 ") for line in status):
+                        break
+                    time.sleep(.01)
         finally:
             if launch.poll() is None:
                 launch.send_signal(signal.SIGINT)
@@ -126,6 +165,12 @@ if args.closed_loop:
                 except subprocess.TimeoutExpired:
                     os.killpg(launch.pid, signal.SIGTERM)
                     launch.wait(timeout=5)
+    try:
+        result.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        result.kill()
+        result.wait()
+        raise
     print(Path(task_log.name).read_text().strip())
     ros_log = Path(log.name).read_text()
     if "process has died" in ros_log or "TRIPPED" in ros_log or ros_log.count("process has finished cleanly") < 2:

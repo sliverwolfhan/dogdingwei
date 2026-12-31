@@ -1,15 +1,35 @@
 # 六桩近距离定位。提高桩侧壁点密度，避免混入桩顶或地面。
 extends: backend.yaml
 prior_map:
-  voxel_resolution: 0.020
+  voxel_resolution: 0.015
+recovery:
+  max_candidates: 2
+  target_keyframes: 18
+  source:
+    min_frames: 6
+    max_frames: 7
 trajectory:
   keyframe:
-    max_interval: 0.049
+    min_interval: 0.034
+    max_interval: 0.039
 registration:
-  voxel_resolution: 0.022
+  residual_std_floor: 0.003  # 实际残差更大时使用实测方差
+  measurement_translation_std_floor: 0.0008
+  measurement_rotation_std_floor_deg: 0.06
+  voxel_resolution: 0.017
   max_plane_neighbor_distance: 0.115
-  huber_delta: 0.004
-  plane_knn: 10
-  max_plane_eigenvalue_ratio: 0.008
+  huber_delta: 0.009
+  plane_knn: 8
+  max_plane_eigenvalue_ratio: 0.002
 tracking:
-  target_keyframes: 10
+  first_translation_correction: 0.065  # 仅首次选取参考帧，发布前仍须连续三帧稳定
+  max_translation_correction: 0.020  # 在更新轨迹前拒绝超过 20 mm 的修正
+  correction_period: 0.015  # 同一关键帧仅提交一次
+  target_keyframes: 18
+common:
+  maintenance_period: 0.010  # 及时消费有效扫描，避免 100 ms 巡检跳过关键帧
+output:
+  stones:
+    watchdog:
+      max_prior_correction_m: 0.025  # 单次超过 25 mm 或连续三帧均超过 12.5 mm
+      max_prior_rmse_m: 0.010  # 点到平面均方根残差上限，单位 m

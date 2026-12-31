@@ -396,6 +396,51 @@ TEST(StonesWatchdogTest, TripsAndLatchesOnTimeoutsTimestampsStatusAndEpochChange
     }
 }
 
+/// 初始对齐允许较大平移，跟踪只按独立配准帧检查，同时拦截残差异常。
+TEST(StonesWatchdogTest, LatchesPoorPriorQualityWithoutRecountingPredictions) {
+    const BodyTransform tf = dogW1BodyTransform();
+    const auto pose = yawGuess(0.0, Eigen::Vector3d(0.0, 0.0, 0.446));
+    auto cfg = defaultStonesConfig();
+    cfg.watchdog.max_prior_correction_m = 0.025;
+    cfg.watchdog.max_prior_rmse_m = 0.010;
+    for (int fault = 0; fault < 4; ++fault) {
+        StonesWatchdog wd;
+        wd.configure(cfg, tf, true);
+        StonesEvaluationDecision dec;
+        auto pending = makeHealthyInput(tf, pose, kSec - kMs, kSec - kMs, kSec - kMs);
+        pending.prior_stats.tracking_corrections_m = {0.001, 0.002, -1.0};
+        wd.evaluatePrediction(pending, &dec);
+        EXPECT_FALSE(dec.should_publish);
+        EXPECT_FALSE(wd.faultLatched());
+        pending.prior_stats.tracking_corrections_m = {0.001, 0.002, 0.030};
+        wd.evaluatePrediction(pending, &dec);
+        EXPECT_FALSE(dec.should_publish);
+        EXPECT_FALSE(wd.faultLatched());
+        for (int i = 0; i < 6; ++i) {
+            const auto t = kSec + i * 10 * kMs;
+            auto in = makeHealthyInput(tf, pose, t, t, kSec);
+            in.prior_stats.last_delta_translation = i ? 0.014 : 0.103;
+            if (i)
+                in.prior_stats.tracking_corrections_m = {0.014, 0.008, 0.015};
+            wd.evaluatePrediction(in, &dec);
+            ASSERT_TRUE(dec.should_publish);
+        }
+        const auto end = kSec + 60 * kMs;
+        auto bad = makeHealthyInput(tf, pose, end, end, end);
+        if (fault == 0)
+            bad.prior_stats.tracking_corrections_m = {0.026, 0.0, 0.0};
+        if (fault == 1)
+            bad.prior_stats.tracking_corrections_m = {0.013, 0.014, 0.015};
+        if (fault == 2)
+            bad.prior_stats.last_rmse = 0.011;
+        if (fault == 3)
+            bad.prior_stats.last_rmse = std::numeric_limits<double>::quiet_NaN();
+        wd.evaluatePrediction(bad, &dec);
+        EXPECT_FALSE(dec.should_publish);
+        EXPECT_TRUE(wd.faultLatched());
+    }
+}
+
 /// 初始化阶段耗时超过 lidar_timeout_sec 且伴随未武装期退化帧，首次进入 NORMAL 时不得误触发锁存。
 TEST(StonesWatchdogTest, StartupDelayAndPreArmingBadLidarDoNotSpuriouslyTrip) {
     const BodyTransform tf = dogW1BodyTransform();
@@ -694,6 +739,43 @@ protected:
         config.tracking.source.max_frames = 1;
     }
 };
+
+/// 即使有可信起台初值，也必须等待配置规定的最少有效源帧。
+TEST_F(StonesLocalizationFlow, StartupHintWaitsForConfiguredSourceWindow) {
+    configureDogW1StartupHint();
+    config.recovery.source.min_frames = 3;
+    config.recovery.source.max_frames = 3;
+    start(/*with_prior=*/true);
+    const Eigen::Matrix4d sensor = *config.startup_hint.T_map_sensor;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_TRUE(ingest(frame(10.0 + 0.04 * i, sensor, sensor, 0)));
+        maintain();
+        EXPECT_EQ(controller->status(), i < 2 ? LocalizationStatus::Initializing
+                                              : LocalizationStatus::Normal);
+    }
+}
+
+/// 首次参考帧允许消除起台偏差，后续同等大小的修正必须报告冲突。
+TEST_F(StonesLocalizationFlow, FirstCorrectionLimitAppliesOnlyOnce) {
+    configureDogW1StartupHint();
+    config.tracking.first_translation_correction = 0.065;
+    config.tracking.max_translation_correction = 0.020;
+    config.tracking.correction_period = 0.0;
+    start(/*with_prior=*/true);
+    const Eigen::Matrix4d sensor = *config.startup_hint.T_map_sensor;
+    ASSERT_TRUE(ingest(frame(10.0, sensor, sensor)));
+    maintain();
+    ASSERT_EQ(controller->status(), LocalizationStatus::Normal);
+    const auto before = controller->priorStats();
+    Eigen::Matrix4d odom = sensor;
+    for (int i = 1; i <= 2; ++i) {
+        odom(1, 3) += 0.040;
+        ASSERT_TRUE(ingest(frame(10.0 + i, sensor, odom)));
+        maintain();
+        EXPECT_EQ(controller->priorStats().accepted_count, before.accepted_count + 1);
+        EXPECT_EQ(controller->priorStats().conflict_count, before.conflict_count + i - 1);
+    }
+}
 
 /// 趴地抬头带明显横滚/俯仰倾角且倒装 Mid-360 时，startup_hint 复用重力对齐倾角并零冲突收敛。
 TEST_F(StonesLocalizationFlow, StartupHintPreservesTiltedCrouchRollPitchWithInvertedMid360) {

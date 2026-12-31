@@ -328,6 +328,8 @@ GlobalObservationCommit Localization::commit(const GlobalObservationWork& work,
                         prior_stats_.last_correspondence_ratio =
                             prior_observation.registration.quality.correspondence_ratio;
                         prior_stats_.last_delta_translation = commit.applied_correction.translation;
+                        auto& recent = prior_stats_.tracking_corrections_m;
+                        recent = {commit.applied_correction.translation, recent[0], recent[1]};
                         prior_stats_.last_delta_rotation_rad =
                             commit.applied_correction.rotation_rad;
                         prior_stats_.last_nis =

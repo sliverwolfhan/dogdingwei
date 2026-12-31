@@ -179,6 +179,7 @@ struct TrackingConfig {
     double target_hysteresis_distance = 0.5;
     SourceAccumulationConfig source;
     double max_translation_correction = 1.5;
+    double first_translation_correction = 0.0;  // 首次匹配独立上限，零表示沿用跟踪上限
     double max_rotation_correction_rad = 15.0 * M_PI / 180.0;
     double suspicious_linear_speed = 4.0;
     double suspicious_angular_speed = 3.0;

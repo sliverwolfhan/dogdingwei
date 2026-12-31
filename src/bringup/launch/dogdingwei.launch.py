@@ -123,7 +123,9 @@ def _launch_setup(context, *args, **kwargs):
         PathJoinSubstitution([bringup_share, 'config', 'livox_driver.yaml']).perform(context),
     )
     mid360_config = get_arg('mid360_config', '')
-    publish_freq_arg = get_arg('publish_freq', '')
+    # 六桩定位 25 Hz，连续丢失六帧时理论有效扫描间隔 280 ms。自定义驱动配置仍优先。
+    stones_default = course == 'stones' and mode == 'localization' and not get_arg('driver_config')
+    publish_freq_arg = get_arg('publish_freq', '25.0' if stones_default else '')
 
     input_type_arg = get_arg('input_type', '')
     lidar_topic = get_arg('lidar_topic', '/livox/lidar')

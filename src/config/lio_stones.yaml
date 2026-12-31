@@ -1,0 +1,25 @@
+# 梅花桩定位沿用相同的外参和裁剪范围，独立设置启动、测距和运行滤波。
+extends: lio.yaml
+initialization:
+  window_frames: 24
+  stationary_start: true  # 静止检测通过才约束零速，运动启动仍用联合估计
+  uncertainty:
+    # 静止交接的位置、姿态、速度、陀螺零偏、加计零偏方差，单位为各自 SI 单位的平方
+    state_variance: [0.000009, 0.000025, 0.0001, 0.00000025, 0.001]
+  registration:
+    voxel_size: 0.10  # 桩顶边长 0.20 m，粗配准时保留窄侧壁
+  optimization:
+    voxel_size: 0.24
+    plane_variance: [0.0009, 0.0001]  # 粗、细阶段平面散布方差上限，单位 m²
+    plane_middle_ratio: 0.05
+    imu_weight: 0.01  # 降低静止起台时混合平面引入的速度漂移
+map:
+  range_sigma: 0.020  # 包含去畸变误差的保守径向噪声，单位 m
+filter:
+  gyro_bias_psd: 0.00000001
+  accel_bias_psd: 0.0000005
+  convergence_tolerance: 0.0002
+  gyro_variance: 0.000004
+  accel_variance: 0.0016
+window:
+  minimum_interval: 0.040  # 与梅花桩 25 Hz 点云周期对齐，单位 s

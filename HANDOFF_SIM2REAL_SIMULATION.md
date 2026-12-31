@@ -1,5 +1,7 @@
 # 交接文档：`dogdingwei` 定位栈现状与 `AT_sim2real` MuJoCo 闭环仿真联调指南
 
+> 以下为旧版交接记录。当前六桩起终台间距 2.70 m，沟壑间距 1.16 m，里程计目标 200 Hz。双场景实机接口、时限与仿真入口请以 [README](README.md) 和[现场标定流程](src/docs/SOP_STONES_LOCALIZATION.md)为准。
+
 > 本文档面向接手后续 **仿真闭环联调** 的开发/AI 助手，完整汇总已完成交付物 `dogdingwei` 工作空间的架构契约、已验证/未验证边界、`AT_sim2real`（`static-map` 分支）仿真源码剖析、关键避坑清单及分阶段闭环实施路线。
 
 ---

@@ -10,11 +10,11 @@
 1. **修改雷达与本机 IP**：编辑 `src/config/mid360_net.json`：
    - `host_net_info.*_ip`：运行定位与驱动的工控机网卡静态 IP（默认 `192.168.1.50`）；
    - `lidar_configs[0].ip`：Livox Mid-360 实际 IP（通常为 `192.168.1.1xx`，末尾两位为雷达 SN 后两位）。
-2. **默认 10 Hz 与 20 Hz 对比切换**：
-   - 默认 `10 Hz`：点云密度高、特征更稳，适合起台冷启动与低速（`0.26 m/s`）精确配准；
-   - 切换 `20 Hz`：单帧扫描周期缩短一半、扫描延迟更低，可在现场直接通过启动参数切换对比：
+2. **默认 20 Hz 与 10 Hz 对照**：
+   - 默认以 `20 Hz` 打包点云，与闭环仿真一致。独立核对 IMU 频率和控制机接收延迟。
+   - 切换至 `10 Hz` 可增加单帧点数，切换后需重新测量时延和动态误差。
      ```bash
-     ros2 launch bringup dogdingwei.launch.py mode:=localization publish_freq:=20.0
+     ros2 launch bringup dogdingwei.launch.py mode:=localization publish_freq:=10.0
      ```
    - 也可以在外部独立启动驱动时传入 `driver:=false` 禁用内置驱动。
 
@@ -22,9 +22,9 @@
 
 ## 二、时钟同步方案与时间戳核验
 
-`lida.md` §6 要求控制器每帧同时满足：
-- 单调时钟接收间隔 `≤ 100 ms`（联调目标 `≤ 50 ms`）；
-- `−20 ms ≤ 控制机 ROS 当前时间 − header.stamp ≤ 100 ms`（联调目标 P95 `≤ 30 ms`，Max `≤ 50 ms`，单列负值）。
+当前控制器每帧检查接收间隔和时间戳。
+- 单调时钟接收间隔 `≤ 20 ms`（联调目标 `≤ 10 ms`）；
+- `−2 ms ≤ 控制机 ROS 当前时间 − header.stamp ≤ 20 ms`（联调目标 P95 `≤ 5 ms`，Max `≤ 15 ms`，单列负值）。
 
 ### 2.1 同机部署（推荐默认方案）
 - `dogdingwei` 与 `AT_sim2real` 控制器运行在同一台机载计算机上，共享系统 `CLOCK_REALTIME` 时钟；
@@ -89,22 +89,22 @@
 
 ## 五、4-DOF 重力保持对齐到 `stones_start`（严格保证 Z 轴竖直）
 
-`lida.md` §7 指出：场地轴线偏转 1° 在 3.1 m 处就会引入 5.4 cm 横向误差；为将轴线误差控制在 1 cm 内，要求轴线偏角 `< 0.18°`。**严禁**使用 6-DOF ICP 破坏重力对齐（否则会引入虚假 roll/pitch），统一使用内置 4-DOF（SE(2)+Z）工具 `align_stones_map`。
+以起台中心为原点，终台中心位于 2.70 m 处。轴线偏转 1° 会在终台引入约 4.71 cm 横向误差；为将轴线误差控制在 1 cm 内，要求轴线偏角 `< 0.18°`。**严禁**使用 6-DOF ICP 破坏重力对齐（否则会引入虚假 roll/pitch），统一使用内置 4-DOF（SE(2)+Z）工具 `align_stones_map`。
 
 ### 5.1 方式 A：多地标 4-DOF 最小二乘对齐（推荐，精度最高）
 1. 在点云查看器（如 CloudCompare / RViz）中打开 `src/maps/stones_raw_bundle/map.pcd`，拾取起台、1–6 号桩及终台顶面中心坐标，整理为 4 列 CSV 文件（例如 `src/maps/landmarks.csv`）：
    ```csv
    name,map_x,map_y,map_z
    start_platform,0.120,-0.045,0.012
-   stone_1_left,0.919,0.157,0.011
-   stone_2_right,1.220,-0.242,0.013
-   stone_3_left,1.518,0.158,0.012
-   stone_4_right,1.819,-0.241,0.012
-   stone_5_left,2.118,0.159,0.013
-   stone_6_right,2.420,-0.240,0.012
-   end_platform,3.219,-0.041,0.012
+   stone_1_left,0.719,0.157,0.011
+   stone_2_right,1.020,-0.242,0.013
+   stone_3_left,1.318,0.158,0.012
+   stone_4_right,1.619,-0.241,0.012
+   stone_5_left,1.918,0.159,0.013
+   stone_6_right,2.220,-0.240,0.012
+   end_platform,2.819,-0.041,0.012
    ```
-   - 4 列模式自动匹配 `lida.md` §3 标称场地坐标；若现场实测桩位与标称存在微小差异，也可使用 7 列格式 `name,map_x,map_y,map_z,stones_x,stones_y,stones_z` 填入实测场地真值。
+   - 4 列模式匹配本版六桩标称坐标，桩心 X 为 0.60、0.90、1.20、1.50、1.80、2.10 m，Y 从 +0.20 m 开始左右交替，顶部 Z 为 0.20 m。转成策略坐标时控制器会统一加 0.20 m 的 X 偏置；若现场实测桩位与标称存在微小差异，也可使用 7 列格式 `name,map_x,map_y,map_z,stones_x,stones_y,stones_z` 填入实测场地真值。
 2. 执行 4-DOF 对齐并生成完整地图包（同步更新关键帧位姿、`map.pcd` 与描述子）：
    ```bash
    ros2 run backend align_stones_map \
@@ -125,6 +125,21 @@ ros2 run backend align_stones_map \
 ```
 若已实测场地地面高度 `<gz>`，可附加 `--ground-z <gz>` 直接锚定 `z = 0` 地面基准。
 
+### 沟壑地图对齐
+
+单独执行 `ros2 launch bringup dogdingwei.launch.py course:=gap mode:=mapping save_directory:=src/maps/gap_raw_bundle` 建图。测量黄色启动区 2 与对岸平台的顶面中心，分别代入下列命令。检查两中心相距 1.16 m，顶高 0.36 m，沟沿位于 X = 0.40 和 0.76 m。现场尺寸不符时先核对场地与模型。
+
+```bash
+ros2 run backend align_stones_map \
+  --in src/maps/gap_raw_bundle \
+  --out src/maps/gap_aligned_bundle \
+  --start-top <sx> <sy> <sz> \
+  --end-top <ex> <ey> <ez> \
+  --expected-distance 1.16 --platform-top-z 0.36
+```
+
+沟壑以 `gap_start` 发布，不加 X 偏置。下文中的 `/dog_w1/stones_*` 对应替换为 `/dog_w1/gap_*`，评估脚本加 `--course gap`。按键 4 需在控制器端显式启用。两种模式都先核对起点包络，要求 |X| ≤ 0.08 m、|Y| ≤ 0.09 m，机身前向单位向量的 X 分量 ≥ 0.90、Y 分量绝对值 ≤ 0.18。
+
 ### 5.3 场地整体微移免重做地图：运行时 `map_to_stones` 微调
 - 省略 `--in/--out` 运行 `align_stones_map` 可进入仅解算模式，直接打印 `src/config/backend.yaml` 的 `output.stones.map_to_stones` 配置段（`x, y, z, yaw_deg`）；
 - 当场地整体轻微挪动而环境结构未变时，仅需把解算出的微调偏置填入 `src/config/backend.yaml` 的 `output.stones.map_to_stones`（默认全零），无需重新建图或重建地图包。
@@ -141,7 +156,7 @@ ros2 run backend align_stones_map \
 2. **安全看门狗行为（平衡严格型）**：
    - 过桩途中已禁用自动全局重定位（`automatic_when_suspect: false`、`automatic_when_lost: false`、`global_fallback_candidates: 0`）；
    - 容忍 1–2 帧瞬时腿部遮挡（`conflicts_before_suspect: 3`、`max_consecutive_bad_lidar_frames: 3`）；
-   - 一旦触发 `SUSPECT/LOST`、LiDAR 断流 `> 0.35 s`、先验配准超时 `> 1.2 s`、单步跳变 `> 0.06 m` 或 `> 5°`、时间戳回退/冻结/超期/超前或数据非有限值，节点将**立即停发 `/dog_w1/stones_odom` 并锁存故障状态**，同时在 `/dog_w1/stones_diagnostics` 上报 `fault_reason`（控制器将在 100 ms 内判定超时并执行安全回站立，绝不输出错误跳变帧）。
+   - 一旦触发 `SUSPECT/LOST`、LiDAR 断流 `> 0.35 s`、先验配准超时 `> 1.2 s`、单步跳变 `> 0.06 m` 或 `> 5°`、时间戳回退/冻结/超期/超前或数据非有限值，节点将**立即停发 `/dog_w1/stones_odom` 并锁存故障状态**，同时在 `/dog_w1/stones_diagnostics` 上报 `fault_reason`（控制器在接收间隔超过 20 ms 后拒绝陈旧位姿并请求回站立，悬腿中断仍有失稳风险）。
 3. **故障锁存后的显式恢复**：
    - 严禁在桩列中途重置原点。必须先停止过桩并将机器人撤回起台安全位置；
    - 调用复位服务清除看门狗锁存并重新进入起台冷启动先验（若前端 ZLIO 处于 `Failed/Interrupted` 停机状态，该服务会自动发起协调重置并在新代次落位后解锁；若尚在 `reset.min_gap` 冷却期内则会明确返回 `success=false` 并保持锁存）：
@@ -161,11 +176,11 @@ ros2 run backend align_stones_map \
 
 | 步骤 | 执行方式与验证命令 | 验收判定 |
 | --- | --- | --- |
-| 1. 静态对齐与 60 s 静置 | 机器人在起台已知标记点静置 60 s；录制 `ros2 bag record /dog_w1/stones_odom /dog_w1/stones_diagnostics`；执行 `python3 scripts/evaluate_stones_odom.py --bag <bag> --stationary --reference <static_ref.csv> --report-out step1_static.md`；重复冷启动 3 次 | 频率 50–100 Hz，最大间隔 ≤ 50 ms，年龄 P95 ≤ 30 ms / Max ≤ 50 ms（负值单列），静止三轴速度 P95 ≤ 0.02 m/s，重复冷启动坐标一致 |
+| 1. 静态对齐与 60 s 静置 | 机器人在起台已知标记点静置 60 s；录制 `ros2 bag record /dog_w1/stones_odom /dog_w1/stones_diagnostics`；执行 `python3 scripts/evaluate_stones_odom.py --bag <bag> --stationary --reference <static_ref.csv> --report-out step1_static.md`；重复冷启动 3 次 | 频率 190–210 Hz，最大间隔 ≤ 10 ms，年龄 P95 ≤ 5 ms / Max ≤ 15 ms（负值单列），静止三轴速度 P95 ≤ 0.02 m/s，重复冷启动坐标一致 |
 | 2. 方向与单位 | 在起台/平地沿 `+X/+Y/+Z` 移动已知距离并左转 | 朝终台 `x` 增，向左 `y` 增，抬高 `z` 增，左转 `yaw` 为正 |
 | 3. 速度坐标系 | 离线将机头左转 90° 后沿机头方向匀速推动 | 场地 `y` 增大，`twist.twist.linear.x` 主要为正（机体系前向） |
 | 4. 外参杆臂 | 绕已知机身 `base` 基准点原地旋转与俯仰 | 无虚假弧线平移、无速度尖峰、高度方向正确 |
-| 5. 整程定位 | 用测量工装沿六桩路线移动至终台，录制整程 rosbag2，使用 `evaluate_stones_odom.py --bag <bag> --reference <ref.csv> --field-axis-error-deg <deg> --report-out step5_full.md` | 起/中/终台坐标误差 P95 ≤ 0.01 m，姿态 P95 ≤ 1°，场地轴线偏角 ≤ 0.18°，全程无重置/跳桩/失锁 |
+| 5. 整程定位 | 用测量工装沿六桩路线移动至终台，录制整程 rosbag2，使用 `evaluate_stones_odom.py --bag <bag> --reference <ref.csv> --field-axis-error-deg <deg> --report-out step5_full.md` | 起/中/终台坐标误差 P95 ≤ 0.005 m，姿态 P95 ≤ 0.3°，场地轴线偏角 ≤ 0.18°，全程无重置/跳桩/失锁 |
 | 6. 故障回放 | 在隔离域执行：`ROS_DOMAIN_ID=99 python3 scripts/fault_injection_replay.py --scenario all`（测控制器拒绝）及 `ROS_DOMAIN_ID=99 python3 scripts/fault_injection_replay.py --scenario jump_backend --launch-backend --self-verify`（一键拉起隔离 `backend_node` 验证雷达侧拦截跳变/断流/回退与复位恢复） | 控制器正确拒绝前 4 类故障；`backend_node` 拦截跳变且不泄漏至 `/dog_w1/stones_odom` |
 
 **交付物核对清单（对应 `lida.md` §8）**：

@@ -51,7 +51,7 @@ initialization:
     plane_eigenvalue_ratio: 0.25 # 最小/最大特征值比例上限，无量纲
     plane_middle_ratio: 0.12 # 最小/中间特征值比例上限，无量纲
     imu_weight: 0.0001 # IMU 代价相对几何代价的权重，无量纲
-    thread_count: 4 # 启动几何求解线程数，单位 个
+    thread_count: 2 # 启动几何求解线程数，单位 个
     maximum_iterations: 3 # 单次联合优化下降步数上限，单位 次
     gyro_variance: 0.01 # 预积分角速度有效方差，单位 rad²/s²
     accel_variance: 1.0 # 预积分比力有效方差，单位 m²/s⁴
@@ -63,19 +63,19 @@ initialization:
 
 # 运行滤波参数
 filter:
-  association_threads: 4 # 点面关联线程数（含主线程），单位 个
+  association_threads: 2 # 点面关联线程数（含主线程），单位 个
   maximum_iterations: 5 # 单次滤波观测更新最大迭代次数，单位 次
   convergence_tolerance: 0.001 # 导航状态变化收敛限值，SI 单位
-  gyro_variance: 0.25 # 原始 IMU 区间角速度有效方差，单位 rad²/s²
-  accel_variance: 0.5 # 原始 IMU 区间比力有效方差，单位 m²/s⁴
+  gyro_variance: 0.001 # 原始 IMU 区间角速度有效方差，单位 rad²/s²
+  accel_variance: 0.05 # 原始 IMU 区间比力有效方差，单位 m²/s⁴
   gyro_bias_psd: 0.00000133 # 陀螺零偏随机游走强度，单位 rad²/s³
   accel_bias_psd: 0.0000215 # 加速度零偏随机游走强度，单位 m²/s⁵
 
 # 平面地图参数（缩小体素以清晰分辨 20 cm × 20 cm 桩面与平台边界）
 map:
-  voxel_size: 0.25 # 地图根体素边长，单位 m
+  voxel_size: 0.21 # 地图根体素边长，单位 m
   maximum_roots: 1000000 # 地图根体素数量上限，单位 个
-  range_sigma: 0.02 # 径向测距标准差，单位 m
+  range_sigma: 0.008 # 径向测距标准差，单位 m
   angle_sigma_degrees: 0.05 # 切向角度标准差，单位 deg
 
 # 自适应采样参数（锁定近距 0.04-0.05 m 精度档位）
@@ -84,7 +84,7 @@ sampling:
   minimum_size: 0.04 # 采样体素边长下限，单位 m
   maximum_size: 0.15 # 采样体素边长上限，单位 m
   history_size: 5 # 场景尺度平滑历史观测数，单位 帧
-  minimum_points: 1200 # 目标采样点数下限，单位 点
+  minimum_points: 1600 # 目标采样点数下限，单位 点
   maximum_points: 4000 # 目标采样点数上限，单位 点
   scale_threshold: 15.0 # 距离中位数尺度归一化长度，单位 m
   exponent: 2.0 # 场景尺度到目标点数的映射指数，无量纲

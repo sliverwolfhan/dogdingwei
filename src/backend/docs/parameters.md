@@ -154,6 +154,7 @@
 | `source.max_translation` | 浮点，m | `1.5` | 参与累积的历史帧相对当前帧的最大位移；须 `≥0`，`0` 不限 |
 | `source.max_rotation_deg` | 浮点，° | `0.0` | 参与累积的历史帧相对当前帧的最大转角；须 `≥0`，`0` 不限 |
 | `max_translation_correction` | 浮点，m | `1.5` | 匹配结果相对预测位姿的最大平移修正；超出视为冲突，须 `≥0`，`0` 不检查 |
+| `first_translation_correction` | 浮点，m | `0` | 首次选取参考帧的平移修正上限，零表示沿用常规上限 |
 | `max_rotation_correction_deg` | 浮点，° | `15.0` | 匹配结果相对预测位姿的最大旋转修正；超出视为冲突，须 `≥0`，`0` 不检查 |
 | `suspicious_linear_speed` | 浮点，m/s | `10.0` | 线速度超过此值时进入 `SUSPECT`，仅有先验或 UWB 时生效；须 `≥0`，`0` 对任意非零速度触发 |
 | `suspicious_angular_speed` | 浮点，rad/s | `30.0` | 角速度超过此值时进入 `SUSPECT`，仅有先验或 UWB 时生效；须 `≥0`，`0` 对任意非零角速度触发 |

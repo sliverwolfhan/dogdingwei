@@ -234,6 +234,8 @@ PoseCorrectionDelta Localization::applyRecoveryLocked(const RecoveryWork& work,
     prior_stats_.last_attempt_steady = now_steady;
     ++prior_stats_.accepted_count;
     ++prior_stats_.relocalization_count;
+    // 负值表示恢复后尚未积累的跟踪帧，区别于真实零修正。
+    prior_stats_.tracking_corrections_m.fill(-1.0);
     prior_stats_.last_rmse = result.rmse;
     prior_stats_.last_correspondence_ratio = result.correspondence_ratio;
     prior_stats_.last_delta_translation = applied_correction.translation;
@@ -288,8 +290,10 @@ void Localization::commit(const RecoveryWork& work, const RecoveryResult& result
 }
 /// 复核恢复身份与最新源帧，并按节流规则认领任务。
 bool Localization::claim(RecoveryWork& work) {
-    const bool waiting = !work.startup_hint_prior &&
-                         work.source_evidence.disposition == ObservationDisposition::Unavailable;
+    // 起台提示仅提供初值，不能替代配置要求的多帧观测。连续性不满足时继续积累新帧。
+    const bool waiting = work.source_evidence.disposition == ObservationDisposition::Unavailable ||
+                         (work.startup_hint_prior &&
+                          work.accumulated_frames < config_.recovery.source.min_frames);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto current = state_.status();

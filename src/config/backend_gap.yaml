@@ -1,0 +1,14 @@
+# 沟壑模式沿用重力对齐和机身外参，定位原点为启动区 2 中心的地面投影。
+extends: backend.yaml
+prior_map:
+  directory: maps/gap_aligned_bundle
+trajectory:
+  save_directory: maps/gap_raw_bundle
+startup_hint:
+  z: 0.606
+output:
+  stones:
+    odom_topic: /dog_w1/gap_odom
+    diagnostics_topic: /dog_w1/gap_diagnostics
+    reset_service: /dog_w1/gap_reset
+    frame_id: gap_start

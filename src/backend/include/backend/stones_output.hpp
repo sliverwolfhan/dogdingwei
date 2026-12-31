@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Eigen/Dense>
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -29,6 +30,8 @@ struct PriorRegistrationStats {
     double last_delta_translation = 0.0;
     double last_delta_rotation_rad = 0.0;
     double last_nis = 0.0;
+    // 只记录已提交的跟踪修正，排除初始对齐及重定位。
+    std::array<double, 3> tracking_corrections_m{};
 };
 
 /// 六桩安全看门狗的全部可调门限（均通过 YAML 覆盖）。
@@ -41,9 +44,11 @@ struct StonesWatchdogConfig {
     double max_step_translation_m = 0.06;
     double max_step_rotation_deg = 5.0;
     bool check_clock_age = true;
-    double max_stamp_age_sec = 0.08;
-    double max_stamp_future_sec = 0.015;
+    double max_stamp_age_sec = 0.015;
+    double max_stamp_future_sec = 0.002;
     double max_frozen_sec = 0.10;
+    double max_prior_correction_m = 0.0;
+    double max_prior_rmse_m = 0.0;
 };
 
 /// dog_w1 六桩原生里程计与诊断输出配置。
@@ -54,7 +59,7 @@ struct StonesOutputConfig {
     std::string reset_service = "/dog_w1/stones_reset";
     std::string frame_id = "stones_start";
     std::string child_frame_id = "base";
-    double max_rate_hz = 100.0;
+    double max_rate_hz = 200.0;
     Eigen::Matrix4d T_stones_map = Eigen::Matrix4d::Identity();
     StonesWatchdogConfig watchdog;
 };
@@ -142,7 +147,7 @@ void evaluateStonesEnvelope(const Eigen::Vector3d& position,
                             const Eigen::Quaterniond& orientation, bool* within_corridor,
                             bool* within_start_box);
 
-/// 六桩里程计发布前的确定性安全看门狗与 100 Hz 限频器（纯 C++，便于全覆盖单测）。
+/// 六桩里程计发布前的确定性安全看门狗与 200 Hz 限频器（纯 C++，便于全覆盖单测）。
 class StonesWatchdog {
 public:
     /// 加载看门狗与外参配置，并设置是否启用先验地图超时监控。

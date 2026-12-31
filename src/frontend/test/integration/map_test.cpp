@@ -205,6 +205,16 @@ TEST(VoxelMap, RejectsBackFaceGrazingAndHighTiltPlanes) {
     VoxelMap noisy_map;
     noisy_map.insert(high_tilt);
     EXPECT_FALSE(noisy_map.match(Vec3(.21, .21, .205), Mat3::Identity() * 0.05));
+
+    // 3. 一个体素内两层相差 6 cm 的同向水平面，中间不存在可匹配的台面。
+    auto mixed = front_plane;
+    for (auto point : front_plane) {
+        point.point.z() += .06;
+        mixed.push_back(point);
+    }
+    VoxelMap layered;
+    layered.insert(mixed);
+    EXPECT_FALSE(layered.match(Vec3(.2, .2, .23), qcov, nullptr, &front_sensor));
 }
 
 /// 斜入射激光观测的法向信息权重不得因切向角方差远小于径向测距方差而超越正入射权重。

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""dog_w1 六桩定位 5 类故障注入与离线回放脚本（对应 AT_sim2real lida.md §8 步骤 6）。
+"""dog_w1 六桩与沟壑定位 5 类故障注入与离线回放脚本（对应 AT_sim2real lida.md §8 步骤 6）。
 
-覆盖全部 5 类故障：
-  1. dropout       — /dog_w1/stones_odom 断流（验证控制器 >100 ms 超时拒绝）
-  2. stale_stamp   — /dog_w1/stones_odom 陈旧时间戳（验证控制器 >100 ms 年龄拒绝）
+以下以默认的梅花桩为例，--course gap 切换到沟壑话题和起台。
+  1. dropout       — /dog_w1/stones_odom 断流（验证控制器 >20 ms 超时拒绝）
+  2. stale_stamp   — /dog_w1/stones_odom 陈旧时间戳（验证控制器 >20 ms 年龄拒绝）
   3. wrong_frame   — /dog_w1/stones_odom 错误坐标系（frame_id="map"，验证控制器拒绝）
   4. zero_quat     — /dog_w1/stones_odom 零四元数（验证控制器 |q|-1 拒绝）
   5. jump_backend  — 向运行中的 backend_node 注入重定位/位姿跳变、LiDAR 断流与时间戳回退，
@@ -115,10 +115,13 @@ def run_controller_fault_scenario(
     fault_sec: float,
     rate_hz: float,
     stale_offset_ms: float,
+    course: str,
 ) -> int:
     qos = make_sensor_qos(1)
     pub = node.create_publisher(Odometry, odom_topic, qos)
     dt = 1.0 / max(1.0, rate_hz)
+    z = 0.606 if course == "gap" else 0.446
+    frame = f"{course}_start"
 
     def spin_publish(duration_s: float, mode: str) -> int:
         sent = 0
@@ -126,25 +129,25 @@ def run_controller_fault_scenario(
         while rclpy.ok() and time.monotonic() < t_end:
             now_ns = node.get_clock().now().nanoseconds
             if mode == "normal":
-                pub.publish(make_nominal_stones_odom(now_ns))
+                pub.publish(make_nominal_stones_odom(now_ns, frame_id=frame, z=z))
                 sent += 1
             elif mode == "dropout":
                 pass
             elif mode == "stale_stamp":
                 stale_ns = now_ns - int(stale_offset_ms * 1_000_000)
-                pub.publish(make_nominal_stones_odom(stale_ns))
+                pub.publish(make_nominal_stones_odom(stale_ns, frame_id=frame, z=z))
                 sent += 1
             elif mode == "wrong_frame":
-                pub.publish(make_nominal_stones_odom(now_ns, frame_id="map"))
+                pub.publish(make_nominal_stones_odom(now_ns, frame_id="map", z=z))
                 sent += 1
             elif mode == "zero_quat":
-                pub.publish(make_nominal_stones_odom(now_ns, q=(0.0, 0.0, 0.0, 0.0)))
+                pub.publish(make_nominal_stones_odom(now_ns, frame_id=frame, z=z, q=(0.0, 0.0, 0.0, 0.0)))
                 sent += 1
             rclpy.spin_once(node, timeout_sec=0.0)
             time.sleep(dt)
         return sent
 
-    print(f"[{scenario}] 阶段 1/3：发布正常 /dog_w1/stones_odom ({normal_sec:.2f} s @ {rate_hz:.0f} Hz)...")
+    print(f"[{scenario}] 阶段 1/3：发布正常 {odom_topic} ({normal_sec:.2f} s @ {rate_hz:.0f} Hz)...")
     n1 = spin_publish(normal_sec, "normal")
     print(f"[{scenario}] 阶段 2/3：注入故障 '{scenario}' ({fault_sec:.2f} s)...")
     n2 = spin_publish(fault_sec, scenario)
@@ -175,7 +178,7 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
     pub_session = node.create_publisher(FrontendSession, args.session_topic, session_qos)
     pub_frame = node.create_publisher(FrontendFrame, args.frame_topic, sensor_qos)
     pub_pred = node.create_publisher(FrontendOdometry, args.prediction_topic, sensor_qos)
-    reset_client = node.create_client(Trigger, "/dog_w1/stones_reset")
+    reset_client = node.create_client(Trigger, args.reset_service)
 
     received_odoms: list[tuple[float, Odometry]] = []
     latest_diag: dict[str, Any] = {}
@@ -206,8 +209,8 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
     pub_session.publish(sess)
 
     # 倒装雷达默认外参：roll=180 deg, offset=(-0.161, +0.02329, -0.24412)
-    # IMU 在 map 系中取 roll=180 deg，使 base 保持水平正向且恰好落在 (0, 0, 0.45)
-    base_z = 0.45
+    # IMU 在 map 系中取 roll=180 deg，使 base 保持水平正向并位于起台中心
+    base_z = 0.606 if args.course == "gap" else 0.446
     imu_x = 0.161
     imu_y = -0.02329
     imu_z = base_z + 0.24412
@@ -269,7 +272,7 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
 
     def call_stones_reset() -> bool:
         if not reset_client.wait_for_service(timeout_sec=3.0):
-            print("[jump_backend] 错误: /dog_w1/stones_reset 服务不可用", file=sys.stderr)
+            print(f"[jump_backend] 错误: {args.reset_service} 服务不可用", file=sys.stderr)
             return False
         fut = reset_client.call_async(Trigger.Request())
         deadline = time.monotonic() + 3.0
@@ -278,15 +281,15 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
         if not fut.done():
             return False
         resp = fut.result()
-        print(f"[jump_backend] /dog_w1/stones_reset => success={resp.success}, msg={resp.message}")
+        print(f"[jump_backend] {args.reset_service} => success={resp.success}, msg={resp.message}")
         return bool(resp.success)
 
-    print("[jump_backend] 等待与 backend_node 建立匹配并输出健康 /dog_w1/stones_odom...")
+    print(f"[jump_backend] 等待与 backend_node 建立匹配并输出健康 {args.odom_topic}...")
     stream_healthy(1.2)
     baseline_count = len(received_odoms)
     if baseline_count < 10:
         print(
-            f"[jump_backend] 失败: 仅收到 {baseline_count} 帧健康 /dog_w1/stones_odom，"
+            f"[jump_backend] 失败: 仅收到 {baseline_count} 帧健康 {args.odom_topic}，"
             f"请确认 backend_node 正在同一 ROS_DOMAIN_ID 运行且处于有效跟踪状态 (diag={latest_diag})",
             file=sys.stderr,
         )
@@ -322,7 +325,7 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
         all_ok = False
 
     # 5b) 显式重置后注入 LiDAR 断流（仅发 100 Hz 预测，停止发 FrontendFrame > 0.5 s）
-    print("[jump_backend] 探针 5b: 调用 /dog_w1/stones_reset 恢复后注入 LiDAR 断流 (>0.35 s)...")
+    print(f"[jump_backend] 探针 5b: 调用 {args.reset_service} 恢复后注入 LiDAR 断流 (>0.35 s)...")
     if not call_stones_reset():
         return 1
     received_odoms.clear()
@@ -349,19 +352,22 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
     if not lidar_latched:
         all_ok = False
 
-    # 5c) 显式重置后注入时间戳回退（stamp 倒退 50 ms）
-    print("[jump_backend] 探针 5c: 调用 /dog_w1/stones_reset 恢复后注入时间戳回退 (-50 ms)...")
+    # 5c) 显式重置后注入时间戳回退（在 15 ms 有效期内倒退 5 ms）
+    print(f"[jump_backend] 探针 5c: 调用 {args.reset_service} 恢复后注入时间戳回退 (-5 ms)...")
     if not call_stones_reset():
         return 1
     received_odoms.clear()
     stream_healthy(0.5, x=jumped_x)
-    rollback_ns = node.get_clock().now().nanoseconds - 50_000_000
+    anchor_ns = node.get_clock().now().nanoseconds
+    publish_step(stamp_ns=anchor_ns, x=jumped_x, y=imu_y, z=imu_z, send_frame=False)
+    time.sleep(0.003)
+    rollback_ns = anchor_ns - 5_000_000
     for _ in range(15):
         publish_step(stamp_ns=rollback_ns, x=jumped_x, y=imu_y, z=imu_z, send_frame=False)
         rclpy.spin_once(node, timeout_sec=0.005)
         time.sleep(0.01)
 
-    rb_latched = bool(latest_diag.get("fault_latched")) and "timestamp" in str(
+    rb_latched = bool(latest_diag.get("fault_latched")) and "timestamp rollback" in str(
         latest_diag.get("fault_reason", "")
     )
     print(
@@ -379,7 +385,7 @@ def run_jump_backend_scenario(node: Node, args: argparse.Namespace) -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="dog_w1 六桩定位 5 类故障注入与离线回放（lida.md §8 步骤 6）"
+        description="dog_w1 六桩与沟壑定位 5 类故障注入与离线回放（lida.md §8 步骤 6）"
     )
     parser.add_argument(
         "--scenario",
@@ -387,14 +393,15 @@ def parse_args() -> argparse.Namespace:
         required=True,
         help="故障场景名称（all 顺序执行前四类控制器拒绝测试）",
     )
-    parser.add_argument("--odom-topic", default="/dog_w1/stones_odom", help="定位里程计话题")
-    parser.add_argument("--diag-topic", default="/dog_w1/stones_diagnostics", help="诊断 JSON 话题")
+    parser.add_argument("--course", choices=["stones", "gap"], default="stones")
+    parser.add_argument("--odom-topic", help="定位里程计话题")
+    parser.add_argument("--diag-topic", help="诊断 JSON 话题")
     parser.add_argument("--session-topic", default="/frontend/session", help="ZLIO 前端会话话题")
     parser.add_argument("--frame-topic", default="/frontend/frame", help="ZLIO 前端原子帧话题")
     parser.add_argument("--prediction-topic", default="/frontend/odometry", help="ZLIO 前端高频预测话题")
     parser.add_argument("--normal-sec", type=float, default=1.5, help="正常段时长（秒）")
     parser.add_argument("--fault-sec", type=float, default=0.6, help="故障注入时长（秒）")
-    parser.add_argument("--rate-hz", type=float, default=100.0, help="前四类场景发布频率（Hz）")
+    parser.add_argument("--rate-hz", type=float, default=200.0, help="前四类场景发布频率（Hz）")
     parser.add_argument("--stale-offset-ms", type=float, default=250.0, help="陈旧时间戳回退偏移（ms）")
     parser.add_argument("--self-verify", action="store_true", help="jump_backend 模式下任一拦截失败即返回非零")
     parser.add_argument(
@@ -420,6 +427,9 @@ def main() -> int:
     import tempfile
 
     args = parse_args()
+    args.odom_topic = args.odom_topic or f"/dog_w1/{args.course}_odom"
+    args.diag_topic = args.diag_topic or f"/dog_w1/{args.course}_diagnostics"
+    args.reset_service = f"/dog_w1/{args.course}_reset"
     domain_env = os.environ.get("ROS_DOMAIN_ID", "").strip()
     if not args.allow_default_domain and (not domain_env or domain_env == "0"):
         print(
@@ -433,6 +443,9 @@ def main() -> int:
     backend_proc = None
     tmp_dir_obj = None
     if args.scenario == "jump_backend" and args.launch_backend:
+        from ament_index_python.packages import get_package_share_directory
+        config = os.path.join(get_package_share_directory("backend"), "config",
+                              "backend_gap.yaml" if args.course == "gap" else "backend.yaml")
         tmp_dir_obj = tempfile.TemporaryDirectory(prefix="stones_fault_backend_")
         print(
             f"[jump_backend] 正在隔离域 ROS_DOMAIN_ID={domain_env or '0'} 启动独立 backend_node "
@@ -444,6 +457,7 @@ def main() -> int:
                 "launch",
                 "backend",
                 "backend.launch.py",
+                f"config_file:={config}",
                 "mode:=mapping",
                 "stones_enabled:=true",
                 f"save_directory:={tmp_dir_obj.name}/unused_map",
@@ -473,7 +487,7 @@ def main() -> int:
                 return 1
     try:
         if backend_proc is not None:
-            probe_cli = node.create_client(Trigger, "/dog_w1/stones_reset")
+            probe_cli = node.create_client(Trigger, args.reset_service)
             deadline = time.monotonic() + 10.0
             while time.monotonic() < deadline:
                 if backend_proc.poll() is not None:
@@ -504,6 +518,7 @@ def main() -> int:
                 args.fault_sec,
                 args.rate_hz,
                 args.stale_offset_ms,
+                args.course,
             )
             if rc != 0:
                 return rc

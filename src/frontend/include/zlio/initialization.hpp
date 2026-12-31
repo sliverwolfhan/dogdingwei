@@ -20,6 +20,7 @@ struct InitializationResult {
     Estimate estimate;
     Vec3 gravity = Vec3::Zero();
     std::vector<MapPoint> map;
+    double range_sigma = 0.0;
 };
 
 /// 区分启动收集、优化进展、几何拒绝与最终交接状态。

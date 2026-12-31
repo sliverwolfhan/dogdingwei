@@ -1,6 +1,6 @@
 /**
  * @file align_stones_map.cpp
- * @brief 将原始建图地图包或单 PCD 按 4-DOF（SE(2)+Z，严格保持重力竖直）对齐至 dog_w1 stones_start 坐标系。
+ * @brief 将原始建图地图包或单 PCD 按 4-DOF（SE(2)+Z，严格保持重力竖直）对齐至 dog_w1 梅花桩或沟壑起台坐标系。
  */
 #include <pcl/io/pcd_io.h>
 
@@ -40,7 +40,7 @@ struct AlignCliOptions {
     double platform_top_z = 0.20;
     double ground_z = 0.0;
     bool has_ground_z = false;
-    double expected_distance = 3.10;
+    double expected_distance = 2.70;
 
     // 模式 2：多地标 CSV 4-DOF 最小二乘对齐
     std::string correspondences_csv;
@@ -60,11 +60,12 @@ struct AlignCliOptions {
 
 void printUsage() {
     std::cout
-        << "Usage (4-DOF gravity-preserving SE(2)+Z alignment to dog_w1 'stones_start'):\n\n"
+        << "Usage (4-DOF gravity-preserving SE(2)+Z alignment to dog_w1 course start frame):\n\n"
         << "  1) Two-point start/end platform center mode:\n"
         << "     align_stones_map [--in <bundle_or_pcd> --out <bundle_or_pcd>] \\\n"
         << "       --start-top sx sy sz --end-top ex ey ez \\\n"
-        << "       [--platform-top-z 0.20] [--ground-z gz] [--expected-distance 3.10]\n\n"
+        << "       [--platform-top-z 0.20] [--ground-z gz] [--expected-distance 2.70]\n\n"
+        << "     沟壑使用 --platform-top-z 0.36 --expected-distance 1.16，结果对应 gap_start。\n\n"
         << "  2) Multi-landmark 4-DOF least-squares CSV mode (recommended for <0.18 deg axis accuracy):\n"
         << "     align_stones_map [--in <bundle_or_pcd> --out <bundle_or_pcd>] \\\n"
         << "       --correspondences <landmarks.csv>\n"
@@ -338,7 +339,7 @@ void printSummary(const backend::Alignment4DofResult& result,
     const Eigen::Vector3d gravity_check =
         result.T_stones_map.block<3, 3>(0, 0) * Eigen::Vector3d::UnitZ() - Eigen::Vector3d::UnitZ();
     std::cout << std::fixed << std::setprecision(6);
-    std::cout << "=== 4-DOF Gravity-Preserving Alignment (map -> stones_start) ===\n";
+    std::cout << "=== 4-DOF Gravity-Preserving Alignment (map -> course start frame) ===\n";
     std::cout << "  tx      : " << result.tx << " m\n";
     std::cout << "  ty      : " << result.ty << " m\n";
     std::cout << "  tz      : " << result.tz << " m\n";
@@ -367,13 +368,13 @@ void printSummary(const backend::Alignment4DofResult& result,
                          "layout or picked coordinates.\n";
         }
     }
-    std::cout << "\nRuntime YAML snippet (src/config/backend.yaml -> output.stones.map_to_stones):\n"
+    std::cout << "\nRuntime YAML snippet (backend.yaml or backend_gap.yaml -> output.stones.map_to_stones):\n"
               << "      map_to_stones:\n"
-              << "        x: " << result.tx << " # map 到 stones_start 的 X 平移微调，单位 m\n"
-              << "        y: " << result.ty << " # map 到 stones_start 的 Y 平移微调，单位 m\n"
-              << "        z: " << result.tz << " # map 到 stones_start 的 Z 平移微调，单位 m\n"
+              << "        x: " << result.tx << " # map 到起台坐标系的 X 平移微调，单位 m\n"
+              << "        y: " << result.ty << " # map 到起台坐标系的 Y 平移微调，单位 m\n"
+              << "        z: " << result.tz << " # map 到起台坐标系的 Z 平移微调，单位 m\n"
               << "        yaw_deg: " << result.yaw_deg
-              << " # map 到 stones_start 的偏航角微调，单位 deg\n";
+              << " # map 到起台坐标系的偏航角微调，单位 deg\n";
 }
 
 }  // namespace

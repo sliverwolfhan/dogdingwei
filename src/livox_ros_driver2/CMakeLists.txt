@@ -73,11 +73,14 @@ endif()
   )
 
   ## make sure the livox_lidar_sdk_shared library is installed
-  find_library(LIVOX_LIDAR_SDK_LIBRARY liblivox_lidar_sdk_shared.so /usr/local/lib REQUIRED)
+  set(LIVOX_LOCAL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/../../.livox-sdk2")
+  find_library(LIVOX_LIDAR_SDK_LIBRARY NAMES livox_lidar_sdk_shared
+    HINTS "${LIVOX_LOCAL_PREFIX}/lib" REQUIRED)
 
   ##
   find_path(LIVOX_LIDAR_SDK_INCLUDE_DIR
     NAMES "livox_lidar_api.h" "livox_lidar_def.h"
+    HINTS "${LIVOX_LOCAL_PREFIX}/include"
     REQUIRED)
 
   ## PCL library
@@ -107,6 +110,9 @@ endif()
   )
 
   target_include_directories(${PROJECT_NAME} PRIVATE ${livox_sdk_INCLUDE_DIRS})
+  # 安装后的驱动也需要能加载工作区内的 SDK2 动态库。
+  get_filename_component(LIVOX_LIBRARY_DIR "${LIVOX_LIDAR_SDK_LIBRARY}" DIRECTORY)
+  set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY INSTALL_RPATH "${LIVOX_LIBRARY_DIR}")
 
   # get include directories of custom msg headers
   if(DISTRO_ROS STREQUAL "humble" OR DISTRO_ROS STREQUAL "jazzy")

@@ -1,4 +1,4 @@
-"""dog_w1 固定六桩雷达定位统一启动入口（驱动 + ZLIO 前端 + 原生看门狗后端）。
+"""dog_w1 梅花桩与沟壑雷达定位统一启动入口（驱动 + ZLIO 前端 + 原生看门狗后端）。
 
 遵循参数优先级：独立 YAML 配置 < 命令行显式覆盖。
 常用命令：
@@ -9,8 +9,8 @@
      ros2 launch bringup dogdingwei.launch.py mode:=mapping driver:=true
   3) 外接已有驱动或离线回放 rosbag：
      ros2 launch bringup dogdingwei.launch.py mode:=localization driver:=false use_sim_time:=true
-  4) 切换 20 Hz 雷达对比测试：
-     ros2 launch bringup dogdingwei.launch.py mode:=localization driver:=true publish_freq:=20.0
+  4) 切换 10 Hz 雷达对比测试：
+     ros2 launch bringup dogdingwei.launch.py mode:=localization driver:=true publish_freq:=10.0
 """
 
 from pathlib import Path
@@ -58,7 +58,7 @@ def _load_driver_config(
     multi_topic = int(driver_cfg.get('multi_topic', 0))
     data_src = int(driver_cfg.get('data_src', 0))
     publish_freq = float(
-        publish_freq_override if publish_freq_override else driver_cfg.get('publish_freq', 10.0)
+        publish_freq_override if publish_freq_override else driver_cfg.get('publish_freq', 20.0)
     )
     if publish_freq <= 0.0:
         raise ValueError(f'publish_freq must be positive, got {publish_freq}')
@@ -96,6 +96,9 @@ def _launch_setup(context, *args, **kwargs):
         val = context.launch_configurations.get(name, '').strip()
         return val if val else default
 
+    course = get_arg('course', 'stones')
+    if course not in ('stones', 'gap'):
+        raise ValueError('course must be stones or gap')
     mode = get_arg('mode', 'localization')
     if mode not in ('config', 'mapping', 'localization'):
         raise ValueError('mode must be config, mapping, or localization')
@@ -104,20 +107,25 @@ def _launch_setup(context, *args, **kwargs):
     use_sim_time = _parse_bool(get_arg('use_sim_time', 'false'))
     use_rviz = _parse_bool(get_arg('rviz', 'false'))
 
+    frontend_file = 'lio_stones.yaml' if mode == 'localization' and course == 'stones' else 'lio.yaml'
     frontend_config = get_arg(
         'frontend_config',
-        PathJoinSubstitution([frontend_share, 'config', 'lio.yaml']).perform(context),
+        PathJoinSubstitution([frontend_share, 'config', frontend_file]).perform(context),
     )
+    # 仅精细定位提高六桩侧壁分辨率，建图沿用原始采样参数。
+    backend_file = f'backend_{course}.yaml' if mode == 'localization' or course == 'gap' else 'backend.yaml'
     backend_config = get_arg(
         'backend_config',
-        PathJoinSubstitution([backend_share, 'config', 'backend.yaml']).perform(context),
+        PathJoinSubstitution([backend_share, 'config', backend_file]).perform(context),
     )
     driver_config = get_arg(
         'driver_config',
         PathJoinSubstitution([bringup_share, 'config', 'livox_driver.yaml']).perform(context),
     )
     mid360_config = get_arg('mid360_config', '')
-    publish_freq_arg = get_arg('publish_freq', '')
+    # 六桩定位 25 Hz，连续丢失六帧时理论有效扫描间隔 280 ms。自定义驱动配置仍优先。
+    stones_default = course == 'stones' and mode == 'localization' and not get_arg('driver_config')
+    publish_freq_arg = get_arg('publish_freq', '25.0' if stones_default else '')
 
     input_type_arg = get_arg('input_type', '')
     lidar_topic = get_arg('lidar_topic', '/livox/lidar')
@@ -127,9 +135,8 @@ def _launch_setup(context, *args, **kwargs):
     point_time_scale = get_arg('point_time_scale', '1e-9')
     point_time_absolute_arg = get_arg('point_time_absolute', '')
     maximum_imu_interval = get_arg('maximum_imu_interval', '0.1')
-    output_resolution = get_arg(
-        'output_resolution', '0.15' if mode == 'mapping' else '0.04'
-    )
+    resolution = '0.022' if mode == 'localization' and course == 'stones' else '0.04'
+    output_resolution = get_arg('output_resolution', '0.15' if mode == 'mapping' else resolution)
     lidar_reliable_qos = get_arg('lidar_reliable_qos', 'false')
     wait_for_start = get_arg('wait_for_start', 'false')
     reset_mode = get_arg('reset_mode', 'warm')
@@ -239,6 +246,7 @@ def _launch_setup(context, *args, **kwargs):
 def generate_launch_description():
     """声明 dogdingwei 统一启动参数。"""
     defaults = {
+        'course': 'stones',
         'mode': 'localization',
         'driver': 'true',
         'publish_freq': '',

@@ -172,6 +172,10 @@ std::optional<PlaneMatch> VoxelMap::match(const Vec3& point, const Mat3& query_c
         if (!cell)
             return;
         cell->node.visit([&](const plane::Fit& surface) {
+            // 残余散布已扣除测量噪声。跨越桩缘或沟沿的混合面会虚增方差，
+            // 继而放宽残差门限，将侧壁误配到倾斜的伪平面。
+            if (surface.surface_variance > impl_->config.range_sigma * impl_->config.range_sigma)
+                return;
             if (has_view) {
                 const double cos_signed = view_direction.dot(surface.normal);
                 // 拒绝薄墙背面误匹配，并过滤极端掠射角（< ~8.6°）避免足迹拉伸与跨面跳变。

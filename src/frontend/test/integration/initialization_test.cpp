@@ -83,6 +83,34 @@ INSTANTIATE_TEST_SUITE_P(CoordinatesAndSupport, StationaryMapping,
                          ::testing::Combine(::testing::Bool(), ::testing::Bool()),
                          stationaryScenarioName);
 
+/// 起台静止时能从测量均值恢复陀螺零偏，不把恒定加计偏差积分成速度。
+TEST(OdometryInitialization, StationaryStartUsesMeasuredBias) {
+    auto config = loadConfig(ZLIO_TEST_CONFIG);
+    config.initialization.stationary_start = true;
+    Odometry odometry(config);
+    const Vec3 bias(0.001, -0.002, 0.001);
+    for (int step = 1; step <= 350 && !odometry.initialized(); ++step) {
+        Imu imu;
+        imu.time = nanoseconds(1 + .01 * step);
+        imu.acceleration.z() = config.gravity + 0.02;
+        imu.angular_velocity = bias;
+        odometry.addImu(imu);
+        if (step % 10 == 0) {
+            auto scan = roomScan(imu.time - nanoseconds(.1), imu.time);
+            for (std::size_t i = 0; i < scan.size(); ++i)
+                scan[i].position *= 1.0 + 0.001 * std::sin(1.37 * i + step);
+            odometry.addScan(std::move(scan));
+            odometry.processAvailable();
+        }
+    }
+    ASSERT_TRUE(odometry.initialized()) << odometry.initializationStatus().reason;
+    const auto state = odometry.estimate().state;
+    EXPECT_LT(state.velocity.norm(), 1e-7);
+    EXPECT_LT((state.gyro_bias - bias).norm(), 1e-7);
+    EXPECT_NEAR(state.accel_bias.z(), 0.02, 1e-7);
+    EXPECT_TRUE(numericallyPositiveCovariance(odometry.estimate().covariance));
+}
+
 /// 完成启动后执行暖重置，验证新局部地图、偏置保留及待处理数据清空。
 TEST(OdometryInitialization, SupportedRoomHandsOffOnceAndWarmResetStartsNewLocalMap) {
     Config config;

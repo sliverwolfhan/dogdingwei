@@ -168,6 +168,8 @@ void ParameterReader::loadTracking() {
     getParam<double>("tracking/source/max_rotation_deg", tracking_source_max_rotation_deg, 0.0);
     parameters_.runtime.tracking.source.max_rotation_rad =
         degreesToRadians(tracking_source_max_rotation_deg);
+    getParam("tracking/first_translation_correction",
+             parameters_.runtime.tracking.first_translation_correction);
     getParam("tracking/max_translation_correction",
              parameters_.runtime.tracking.max_translation_correction);
     double max_rotation_correction_deg = 15.0;
@@ -322,6 +324,8 @@ void ParameterReader::loadOutputs() {
     getParam("output/stones/watchdog/max_stamp_age_sec", wd.max_stamp_age_sec);
     getParam("output/stones/watchdog/max_stamp_future_sec", wd.max_stamp_future_sec);
     getParam("output/stones/watchdog/max_frozen_sec", wd.max_frozen_sec);
+    getParam("output/stones/watchdog/max_prior_rmse_m", wd.max_prior_rmse_m);
+    getParam("output/stones/watchdog/max_prior_correction_m", wd.max_prior_correction_m);
     const auto require_nonneg_finite = [](const double value, const char* name) {
         if (!std::isfinite(value) || value < 0.0) {
             throw std::invalid_argument(std::string(name) + " must be finite and non-negative");
@@ -336,6 +340,8 @@ void ParameterReader::loadOutputs() {
     require_nonneg_finite(wd.max_stamp_age_sec, "output.stones.watchdog.max_stamp_age_sec");
     require_nonneg_finite(wd.max_stamp_future_sec, "output.stones.watchdog.max_stamp_future_sec");
     require_nonneg_finite(wd.max_frozen_sec, "output.stones.watchdog.max_frozen_sec");
+    require_nonneg_finite(wd.max_prior_rmse_m, "output.stones.watchdog.max_prior_rmse_m");
+    require_nonneg_finite(wd.max_prior_correction_m, "output.stones.watchdog.max_prior_correction_m");
     if (wd.max_consecutive_bad_lidar_frames < 0) {
         throw std::invalid_argument(
             "output.stones.watchdog.max_consecutive_bad_lidar_frames must be non-negative");

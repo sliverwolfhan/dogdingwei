@@ -160,6 +160,8 @@ struct StartupOptimizationConfig {
 struct InitializationConfig {
     /// 参与联合估计的扫描帧数。
     std::size_t window_frames = 20;
+    /// 起台静止时以窗口 IMU 均值约束速度、重力方向及陀螺零偏。
+    bool stationary_start = false;
     /// 初猜重力方向所需的惯性样本数。
     std::size_t seed_imu_samples = 31;
     /// 触发细采样的点数界限。

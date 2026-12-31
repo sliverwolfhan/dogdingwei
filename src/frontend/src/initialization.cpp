@@ -380,7 +380,48 @@ private:
                           std::make_move_iterator(points.end()));
     }
     /// 统一世界重力坐标并生成末状态、初始协方差和地图。
-    std::optional<InitializationResult> makeResult() {
+    std::optional<InitializationResult> makeResult(bool stationary) {
+        // 起台时在重力系统计近距水平小面片的高度散布，投影回径向。
+        // 用各面片的中位数抵抗桩边、立面和遮挡；支撑不足则保留配置噪声。
+        double sigma = config_.map.range_sigma;
+        if (config_.initialization.stationary_start) {
+            struct Patch {
+                int n = 0;
+                double sum = 0.0, sum2 = 0.0, cos2 = 0.0;
+            };
+            std::vector<double> variance;
+            std::unordered_map<VoxelKey, Patch, VoxelHash> patches;
+            // 逐帧估计，避免合并时把启动窗口的运动计入测距方差。
+            for (std::size_t i = 0; i < frames_.size(); ++i) {
+                patches.clear();
+                const Mat3 rotation = states_[i].rotation *
+                                      config_.body_from_lidar.rotation.toRotationMatrix();
+                for (const auto& point : frames_[i].raw) {
+                    const Vec3 ray = rotation * point.position;
+                    if (ray.z() > -0.3 || ray.z() * ray.z() < 0.25 * ray.squaredNorm())
+                        continue;
+                    auto& cell = patches[voxelKey(Vec3(ray.x(), ray.y(), 0.0), 0.12)];
+                    ++cell.n;
+                    cell.sum += ray.z();
+                    cell.sum2 += ray.z() * ray.z();
+                    cell.cos2 += ray.z() * ray.z() / ray.squaredNorm();
+                }
+                for (const auto& entry : patches) {
+                    const auto& cell = entry.second;
+                    if (cell.n >= 4)
+                        variance.push_back((cell.sum2 - cell.sum * cell.sum / cell.n) /
+                                           cell.cos2 * cell.n / (cell.n - 1));
+                }
+            }
+            if (variance.size() >= 30) {
+                auto middle = variance.begin() + variance.size() / 2;
+                std::nth_element(variance.begin(), middle, variance.end());
+                // 以 6 mm 区分低散布与高散布，保留测量和去畸变余量。
+                if (*middle < 0.006 * 0.006)
+                    sigma = std::min(sigma, 0.008);
+            }
+        }
+        noise_ = RayMeasurementCovariance(sigma, config_.map.angle_sigma_degrees);
         StartupCovariance inherited;
         {
             std::vector<std::vector<Observation>> clouds;
@@ -406,9 +447,15 @@ private:
                 "initialization covariance recovery failed with configured prior fallback "
                 "disabled: " +
                 inherited.reason);
+        // 静止窗口已施加零速约束，动态求解的速度与零偏交叉协方差不再适用。
+        // 仍要求上面的几何信息检查通过，静止先验同时用于末状态和建图点。
+        if (stationary && inherited.valid)
+            std::fill(inherited.frames.begin(), inherited.frames.end(),
+                      initialCovariance(config_.initial_uncertainty));
         // 将全部窗口状态转换到重力对齐的世界坐标系。
         alignGravity(states_);
         InitializationResult result;
+        result.range_sigma = sigma;
         std::size_t total_points = 0;
         for (const auto& frame : frames_)
             total_points += frame.raw.size();
@@ -431,9 +478,64 @@ private:
     /// 执行窗口细化并构造通过验收的交接结果。
     std::optional<InitializationResult> optimize() {
         setStatus(InitializationState::NotConverged);
-        if (refine())
-            return makeResult();
-        return std::nullopt;
+        if (!refine())
+            return std::nullopt;
+        bool stationary = false;
+        if (config_.initialization.stationary_start) {
+            // 点云窗口的位移约束用于排除匀速运动，IMU 单独无法区分静止与匀速。
+            Vec3 gyro = Vec3::Zero(), acc = Vec3::Zero();
+            double gyro_energy = 0.0, acc_energy = 0.0;
+            // 按实际时间拟合整窗位移，丢帧后仍保持匀速运动判别尺度。
+            Vec3 position_sum = Vec3::Zero(), time_position = Vec3::Zero();
+            double time_sum = 0.0, time_square = 0.0, position_square = 0.0;
+            const double span = seconds(frames_.back().end - frames_.front().end);
+            std::size_t count = 0;
+            for (std::size_t i = 0; i < frames_.size(); ++i) {
+                const double t = seconds(frames_[i].end - frames_.front().end) / span;
+                const Vec3& p = states_[i].position;
+                position_sum += p;
+                time_position += t * p;
+                time_sum += t;
+                time_square += t * t;
+                position_square += p.squaredNorm();
+                const auto& samples = frames_[i].imus;
+                for (std::size_t j = 1; j < samples.size(); ++j) {
+                    gyro += samples[j].angular_velocity;
+                    acc += samples[j].acceleration;
+                    gyro_energy += samples[j].angular_velocity.squaredNorm();
+                    acc_energy += samples[j].acceleration.squaredNorm();
+                    ++count;
+                }
+            }
+            const double n = frames_.size();
+            const double displacement = (time_position - (time_sum / n) * position_sum).norm() /
+                                        (time_square - time_sum * time_sum / n);
+            // 同时限制位置散布，防止往返运动的拟合斜率接近零。
+            const double scatter = position_square / n - (position_sum / n).squaredNorm();
+            if (count >= config_.initialization.seed_imu_samples && displacement < 0.015 &&
+                scatter < 0.010 * 0.010) {
+                gyro /= count;
+                acc /= count;
+                const Vec3 force = acc - config_.initial_accel_bias;
+                if (gyro.norm() < 0.008 && gyro_energy / count - gyro.squaredNorm() < 0.0001 &&
+                    std::abs(force.norm() - config_.gravity) < 0.15 &&
+                    acc_energy / count - acc.squaredNorm() < 0.0225) {
+                    // 静止只可辨识重力轴方向的加计偏差，水平分量保留标定值。
+                    const Vec3 gravity = -config_.gravity * force.normalized();
+                    for (auto& state : states_) {
+                        state.rotation.setIdentity();
+                        state.position.setZero();
+                        state.velocity.setZero();
+                        state.gyro_bias = gyro;
+                        state.accel_bias = acc + gravity;
+                        state.gravity = gravity;
+                    }
+                    stationary = true;
+                    alignGravity(states_);
+                }
+            }
+        }
+        return makeResult(stationary);
     }
     /// 推进粗状态、选择原始代表点、去畸变和配准后追加一帧。
     void append(const Scan& scan, Time end, const std::vector<Imu>& imus) {

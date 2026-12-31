@@ -136,8 +136,12 @@ void TrackingMatcher::classifyObservation(const GlobalObservationWork& work,
         work.predicted_map_pose.inverse() * observation.measured_map_pose;
     observation.predicted_translation_delta = correction.block<3, 1>(0, 3).norm();
     observation.predicted_rotation_delta_rad = rotationAngleFromMatrix(correction);
-    if ((config_.tracking.max_translation_correction > 0.0 &&
-         observation.predicted_translation_delta > config_.tracking.max_translation_correction) ||
+    // 首次选择参考帧时消除启动对齐残差，后续包括冲突重试均按常规上限。
+    const double limit = work.previous_reference_index < 0 &&
+                                 config_.tracking.first_translation_correction > 0.0
+                             ? config_.tracking.first_translation_correction
+                             : config_.tracking.max_translation_correction;
+    if ((limit > 0.0 && observation.predicted_translation_delta > limit) ||
         (config_.tracking.max_rotation_correction_rad > 0.0 &&
          observation.predicted_rotation_delta_rad > config_.tracking.max_rotation_correction_rad)) {
         std::ostringstream reason;

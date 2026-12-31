@@ -277,7 +277,7 @@ def test_align_stones_map_two_point_bundle_preserves_gravity_and_input(generated
     before = fingerprint(generated_bundle)
     rows = keyframe_rows(generated_bundle)
     # 假设原始地图系相对 stones_start 绕 Z 旋转了 -90 deg（即需要 yaw=+90 deg 对齐）
-    # start_top=(1.0, 2.0, 0.25), end_top=(1.0, -1.1, 0.25) -> 沿 -Y 方向 3.10 m
+    # start_top=(1.0, 2.0, 0.25), end_top=(1.0, -0.7, 0.25) -> 沿 -Y 方向 2.70 m
     # 旋转 +90 deg 后 (-Y) -> (+X)，且 start_top -> (0, 0, 0.20)
     output = tmp_path / 'stones_aligned'
     result = run(
@@ -285,7 +285,7 @@ def test_align_stones_map_two_point_bundle_preserves_gravity_and_input(generated
         '--in', generated_bundle,
         '--out', output,
         '--start-top', '1.0', '2.0', '0.25',
-        '--end-top', '1.0', '-1.1', '0.25',
+        '--end-top', '1.0', '-0.7', '0.25',
         '--platform-top-z', '0.20',
     )
     assert 'output.stones.map_to_stones' in result.stdout
@@ -321,10 +321,10 @@ def test_align_stones_map_nominal_csv_solve_only_and_single_pcd(tmp_path):
 
     nominal = [
         ('start_platform', 0.0, 0.0, 0.20),
-        ('stone_1_left', 0.80, 0.20, 0.20),
-        ('stone_4_right', 1.70, -0.20, 0.20),
-        ('stone_6_right', 2.30, -0.20, 0.20),
-        ('end_platform', 3.10, 0.0, 0.20),
+        ('stone_1_left', 0.60, 0.20, 0.20),
+        ('stone_4_right', 1.50, -0.20, 0.20),
+        ('stone_6_right', 2.10, -0.20, 0.20),
+        ('end_platform', 2.70, 0.0, 0.20),
     ]
     csv_path = tmp_path / 'landmarks.csv'
     lines = ['# Six-stones nominal correspondences (lida.md section 3)', '', 'name,map_x,map_y,map_z']
@@ -349,7 +349,7 @@ def test_align_stones_map_nominal_csv_solve_only_and_single_pcd(tmp_path):
     in_pcd = tmp_path / 'raw.pcd'
     out_pcd = tmp_path / 'aligned.pcd'
     write_cloud(in_pcd, [(*stones_to_map(0.0, 0.0, 0.20), 1.0),
-                         (*stones_to_map(3.10, 0.0, 0.20), 2.0)])
+                         (*stones_to_map(2.70, 0.0, 0.20), 2.0)])
     run('align_stones_map', '--in', in_pcd, '--out', out_pcd, '--correspondences', csv_path)
     assert out_pcd.is_file()
     assert out_pcd.stat().st_size > 0
@@ -414,3 +414,16 @@ def test_build_pcd_map_bundle_sensor_z_levels_avoids_zero_clamping(tmp_path):
         assert not bad_out.exists()
 
 
+
+@pytest.mark.parametrize('sx, sy, ex, height, distance', [
+    (3.18, 1.90, 5.88, 0.20, 2.70),
+    (-6.00, -2.00, -4.84, 0.36, 1.16),
+])
+def test_dog_w1_course_origin(sx, sy, ex, height, distance):
+    # 以起台中心的地面投影为原点。六桩策略的 +0.20 m 由控制器单独补偿。
+    result = run('align_stones_map', '--start-top', sx, sy, height, '--end-top', ex, sy, height,
+                 '--platform-top-z', height, '--expected-distance', distance)
+    assert f'tx      : {-sx:.6f} m' in result.stdout
+    assert f'ty      : {-sy:.6f} m' in result.stdout
+    assert 'tz      : 0.000000 m' in result.stdout
+    assert 'RMSE    : 0.000000 m' in result.stdout

@@ -172,7 +172,7 @@ endforeach()
 ament_target_dependencies(body_calibration_node rclcpp geometry_msgs nav_msgs tf2 tf2_ros tf2_eigen)
 install(TARGETS backend_node ${BACKEND_TOOLS}
     RUNTIME DESTINATION lib/${PROJECT_NAME})
-install(FILES ../config/backend.yaml
+install(FILES ../config/backend.yaml ../config/backend_stones.yaml ../config/backend_gap.yaml
     DESTINATION share/${PROJECT_NAME}/config)
 install(DIRECTORY ../maps DESTINATION share/${PROJECT_NAME}
     PATTERN "__pycache__" EXCLUDE)

@@ -18,19 +18,20 @@ common:
   maintenance_period: 0.1 # 后端维护与看门狗超时巡检周期，单位 s
 
   # 传感器（Mid-360 内部 IMU）到机身原点 base 的固定外参（请实车用 SOP 标定复测后直接更新此处）：
-  # 推导：dog_w1.urdf base_to_mid360 = xyz(0.15, 0, 0.20), rpy(180°, 0, 0)；
+  # 当前暂按 base_to_mid360 = xyz(0.0, 0.0, 0.0), rpy(180°, 0, 0)（仅倒装，未计入机身平移）：
   #       Mid-360 标称 lidar->imu 平移 = (+0.011, +0.02329, -0.04412) m（在雷达系表达）；
-  #       倒装 Rx(180°) 叠加后 base->imu = (+0.161, -0.02329, +0.24412) m；
+  #       倒装 Rx(180°) 叠加后 base->imu = (+0.011, -0.02329, +0.04412) m；
   #       backend BodyTransform.offset = -p_{B,I}（从 imu 原点指向 base 原点，在 base 系表达）。
+  # 注：原 dog_w1.urdf (base_to_mid360 = xyz(0.15, 0, 0.20)) 对应 offset = (-0.161, 0.02329, -0.24412)。
   body:
     rotation:
-      roll_deg: 180.0 # IMU 到 base 固定外参滚转角（倒装标称 180°），单位 deg
+      roll_deg: 0.0 # IMU 到 base 固定外参滚转角（倒装标称 180°），单位 deg
       pitch_deg: 0.0 # IMU 到 base 固定外参俯仰角（标称 0°），单位 deg
       yaw_deg: 0.0 # IMU 到 base 固定外参偏航角（标称 0°），单位 deg
     offset:
-      x: -0.161 # imu 原点指向 base 原点的 X 分量（在 base 系表达），单位 m
+      x: -0.011 # imu 原点指向 base 原点的 X 分量（在 base 系表达），单位 m
       y: 0.02329 # imu 原点指向 base 原点的 Y 分量（在 base 系表达），单位 m
-      z: -0.24412 # imu 原点指向 base 原点的 Z 分量（在 base 系表达），单位 m
+      z: -0.04412 # imu 原点指向 base 原点的 Z 分量（在 base 系表达），单位 m
     frame: base # 机器人机身基准坐标系名称（对应 lida.md child_frame_id）
 
   scan_context:

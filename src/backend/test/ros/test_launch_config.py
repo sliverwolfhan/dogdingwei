@@ -100,9 +100,9 @@ def test_dogdingwei_yaml_is_single_source_of_truth_and_mapping_disables_stones_o
         repo_cfg, mode='localization', prior_map=str(tmp_path), use_sim_time='false', rviz='false')
     loc_eval = evaluate_parameters(loc_ctx, loc_actions[0]._Node__parameters)
     assert loc_eval[0]['common.body.rotation.roll_deg'] == pytest.approx(180.0)
-    assert loc_eval[0]['common.body.offset.x'] == pytest.approx(-0.161)
+    assert loc_eval[0]['common.body.offset.x'] == pytest.approx(-0.011)
     assert loc_eval[0]['common.body.offset.y'] == pytest.approx(0.02329)
-    assert loc_eval[0]['common.body.offset.z'] == pytest.approx(-0.24412)
+    assert loc_eval[0]['common.body.offset.z'] == pytest.approx(-0.04412)
     assert loc_eval[0]['startup_hint.enabled'] is True
     assert loc_eval[0]['startup_hint.allow_yaw_sweep_fallback'] is False
     assert loc_eval[0]['startup_hint.use_z'] is False

@@ -544,5 +544,42 @@ TEST(OdometryTracking, RecoversFromSingleTickContactShockWithoutDivergence) {
     EXPECT_LT(max_vel_err_after_recovery, 0.08);
     EXPECT_LT(max_bias_delta, 0.05);
 }
+
+/// 倒装传感器带微小非对称倾角启动时，重力对齐须锁定首帧 +X 朝世界 +X，不得在 180° 奇异点随机甩偏航向。
+TEST(OdometryInitialization, InvertedMountWithSmallTiltKeepsForwardHeadingAlignedToWorldX) {
+    for (const bool stationary_start : {false, true}) {
+        auto config = loadConfig(ZLIO_TEST_CONFIG);
+        config.initialization.stationary_start = stationary_start;
+        config.association_threads = 1;
+        config.initialization.optimization.thread_count = 1;
+        Odometry odometry(config);
+
+        // 模拟倒装（roll≈180°）叠加 ~0.8° 横滚与 ~0.4° 俯仰：
+        // 旧实现 FromTwoVectors(gravity, -UnitZ) 在此会引入约 50° 的随机水平偏航。
+        const Vec3 accel_inverted =
+            Vec3(0.07, -0.14, -config.gravity).normalized() * config.gravity;
+        for (int step = 1; step <= 350 && !odometry.initialized(); ++step) {
+            Imu imu;
+            imu.time = nanoseconds(1 + 0.01 * step);
+            imu.acceleration = accel_inverted;
+            odometry.addImu(imu);
+            if (step % 10 == 0) {
+                odometry.addScan(roomScan(imu.time - nanoseconds(0.1), imu.time));
+                odometry.processAvailable();
+            }
+        }
+
+        ASSERT_TRUE(odometry.initialized())
+            << "stationary_start=" << stationary_start << ": "
+            << odometry.initializationStatus().reason;
+        const Mat3 world_from_imu = odometry.estimate().state.pose.rotation.toRotationMatrix();
+        const Vec3 forward_in_world = world_from_imu.col(0);
+        const Vec3 up_imu_in_world = world_from_imu.col(2);
+        const double heading_rad = std::atan2(forward_in_world.y(), forward_in_world.x());
+        EXPECT_NEAR(heading_rad, 0.0, 0.02) << "stationary_start=" << stationary_start;
+        EXPECT_GT(forward_in_world.x(), 0.99) << "stationary_start=" << stationary_start;
+        EXPECT_LT(up_imu_in_world.z(), -0.99) << "stationary_start=" << stationary_start;
+    }
+}
 }  // namespace
 }  // namespace zlio

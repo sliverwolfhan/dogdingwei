@@ -173,10 +173,28 @@ std::vector<Vec3> deskewPoints(const Scan& scan, const std::vector<Imu>& imus,
     return points;
 }
 
-/// 统一旋转窗口世界坐标，使重力朝负 z 轴并以首帧为原点。
+/// 统一旋转窗口世界坐标，使重力朝负 z 轴、首帧传感器前向对齐世界 +X 并以首帧为原点。
 void alignGravity(std::vector<WindowState>& states) {
-    const Mat3 rotation = Eigen::Quaterniond::FromTwoVectors(states.front().gravity, -Vec3::UnitZ())
-                              .toRotationMatrix();
+    if (states.empty())
+        return;
+    const double gravity_norm = states.front().gravity.norm();
+    if (!(gravity_norm > 1e-12))
+        return;
+    // 以 -g 为世界 +Z，并显式将首帧传感器 +X 的水平投影锁定到世界 +X，
+    // 避免倒装（gravity ≈ +Z）时 FromTwoVectors 在 180° 奇异点因微小倾角随机甩偏航向。
+    const Vec3 z_axis = -states.front().gravity / gravity_norm;
+    const Vec3 forward = states.front().rotation.col(0);
+    Vec3 x_axis = forward - forward.dot(z_axis) * z_axis;
+    if (x_axis.norm() < 1e-6) {
+        const Vec3 fallback = states.front().rotation.col(1);
+        x_axis = fallback - fallback.dot(z_axis) * z_axis;
+    }
+    x_axis.normalize();
+    const Vec3 y_axis = z_axis.cross(x_axis).normalized();
+    Mat3 rotation;
+    rotation.row(0) = x_axis.transpose();
+    rotation.row(1) = y_axis.transpose();
+    rotation.row(2) = z_axis.transpose();
     const Vec3 origin = states.front().position;
     for (auto& state : states) {
         state.position = rotation * (state.position - origin);

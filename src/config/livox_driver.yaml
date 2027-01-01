@@ -5,7 +5,7 @@ livox_driver:
   xfer_format: 1 # 点云传输格式：1=Livox CustomMsg（带逐点 offset_time，推荐）；0=PointCloud2
   multi_topic: 0 # 话题发布模式：0=单雷达统一发 /livox/lidar；1=按 IP 分话题
   data_src: 0 # 数据源类型：0=实时硬件雷达
-  publish_freq: 20.0 # 雷达点云打包发布频率，单位 Hz（默认 20.0，支持切 10.0 实测对比）
+  publish_freq: 10.0 # 雷达点云打包发布频率，单位 Hz（默认 20.0，支持切 10.0 实测对比）
   output_data_type: 0 # 驱动输出类型：0=ROS 话题输出
   frame_id: livox_frame # 驱动输出消息坐标系名称
   user_config_file: mid360_net.json # Mid-360 网络 IP/端口 JSON 文件（相对 src/config/ 目录或自定义路径）

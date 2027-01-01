@@ -494,3 +494,4 @@ cat live_60s.md
 | 一转弯定位就飘、位置画圆弧或速度跳变 | `common.body.offset` 正负号写反、数值没量准，或 `crop_box` 没把腿和机身裁干净 | 回第 3.1 / 3.2 步重新核对外参符号（必须是 `imu -> base`）并在 RViz 检查 `crop_box` |
 | 建图点云太密不好处理 / 机载电脑卡顿 | 体素太小或实车跑任务时在机载电脑开了 RViz | 建图默认体素已设为 `0.15 m`，可再传 `map_voxel_resolution:=0.20`；正式定位关闭 `rviz:=false` |
 | 启动直接抛 YAML 未知键异常 | 手改 `backend.yaml` 或 `lio.yaml` 时拼错键名或加了自定义字段 | 用 `git diff src/config/` 核对拼写，只修改已存在的参数键 |
+ros2 launch bringup dogdingwei.launch.py mode:=localization prior_map:=src/maps/stones_aligned_bundle/map.pcd

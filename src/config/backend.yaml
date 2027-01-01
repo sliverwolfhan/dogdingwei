@@ -25,13 +25,13 @@ common:
   # 注：原 dog_w1.urdf (base_to_mid360 = xyz(0.15, 0, 0.20)) 对应 offset = (-0.161, 0.02329, -0.24412)。
   body:
     rotation:
-      roll_deg: 0.0 # IMU 到 base 固定外参滚转角（倒装标称 180°），单位 deg
+      roll_deg: 180.0 # IMU 到 base 固定外参滚转角（倒装标称 180°），单位 deg
       pitch_deg: 0.0 # IMU 到 base 固定外参俯仰角（标称 0°），单位 deg
       yaw_deg: 0.0 # IMU 到 base 固定外参偏航角（标称 0°），单位 deg
     offset:
-      x: -0.011 # imu 原点指向 base 原点的 X 分量（在 base 系表达），单位 m
+      x: -0.15 # imu 原点指向 base 原点的 X 分量（在 base 系表达），单位 m
       y: 0.02329 # imu 原点指向 base 原点的 Y 分量（在 base 系表达），单位 m
-      z: -0.04412 # imu 原点指向 base 原点的 Z 分量（在 base 系表达），单位 m
+      z: -0.15412 # imu 原点指向 base 原点的 Z 分量（在 base 系表达），单位 m
     frame: base # 机器人机身基准坐标系名称（对应 lida.md child_frame_id）
 
   scan_context:
@@ -52,7 +52,7 @@ common:
 
 prior_map:
   enabled: true # 是否加载不可变先验地图（建图时由 launch mode:=mapping 自动设为 false）
-  directory: maps/stones_raw_bundle # 先验地图包目录（亦兼容传入单个 .pcd 文件路径）
+  directory: maps/stones_aligned_bundle # 先验地图包目录（亦兼容传入单个 .pcd 文件路径）
   voxel_resolution: 0.030 # 先验地图配准目标体素边长，单位 m
   # 加载单个 .pcd 自动合成多高度关键帧地图包时的采样配置（覆盖趴地 base≈0.28 m 至高站立 base≈0.70 m 的 IMU 高度）
   bundle:

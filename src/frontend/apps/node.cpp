@@ -104,7 +104,8 @@ void OdometryNode::loadParameters() {
     input_limits_.maximum_lidar_points = count("maximum_buffered_points", 1000000);
     maximum_queue_events_ = count("maximum_queue_events", maximum_queue_events_);
     maximum_catchup_windows_ = count("maximum_catchup_windows", maximum_catchup_windows_);
-    output_resolution_ = declare_parameter<double>("output_resolution", .10);
+    output_resolution_ =
+        declare_parameter<double>("output_resolution", config_.sampling.output_resolution);
     imu_acceleration_scale_ = declare_parameter<double>("imu_acceleration_scale", 1.);
     if (!std::isfinite(imu_acceleration_scale_) || imu_acceleration_scale_ <= 0)
         throw std::invalid_argument("imu_acceleration_scale must be finite and positive");

@@ -79,6 +79,8 @@ struct SamplingConfig {
     double derivative_minimum = 1e-9;
     /// 微分增益上限，m·s/点。
     double derivative_maximum = 1e-7;
+    /// 导出去畸变点云的采样体素边长，m（0 表示关闭导出）。
+    double output_resolution = .04;
 };
 
 /// 定义观测间隔边界和局部运动外推误差预算。

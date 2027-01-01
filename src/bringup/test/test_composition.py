@@ -73,10 +73,13 @@ def test_overrides_reach_frontend_and_backend_cleanly(mode, tmp_path):
     backend = _include_args(children[1], context)
 
     assert frontend['config'] == fe_cfg
-    assert frontend['output_resolution'] == ('0.15' if mode == 'mapping' else '0.022')
+    assert frontend['output_resolution'] == ''
     assert backend['config_file'] == be_cfg
     assert backend['mode'] == mode
     assert backend['prior_map'] == prior
+    assert backend['save_directory'] == ''
+    assert backend['map_voxel_resolution'] == ''
+    assert backend['startup_hint'] == ''
 
     for child, passed in zip(children, (frontend, backend)):
         child_desc = child.launch_description_source.get_launch_description(context)
@@ -85,7 +88,7 @@ def test_overrides_reach_frontend_and_backend_cleanly(mode, tmp_path):
 
 
 @pytest.mark.parametrize('driver, freq_override, expected_freq, course', [
-    ('true', '', 25.0, 'stones'),
+    ('true', '', 20.0, 'stones'),
     ('true', '', 20.0, 'gap'),
     ('true', '10.0', 10.0, 'stones'),
     ('false', '', None, 'stones'),
@@ -171,13 +174,20 @@ def test_driver_xfer_format_and_cli_input_type_stay_synchronized(tmp_path):
         _expand({'driver': 'true', 'driver_config': str(bad_yaml)})
 
 
-@pytest.mark.parametrize('course, filename', [('stones', 'backend_stones.yaml'), ('gap', 'backend_gap.yaml')])
+@pytest.mark.parametrize('course, filename', [('stones', 'backend.yaml'), ('gap', 'backend_gap.yaml')])
 def test_course_uses_matching_backend(course, filename):
     context, expanded = _expand({'course': course, 'driver': 'false'})
     frontend = _include_args(_active_includes(expanded, context)[0], context)
-    assert frontend['config'].endswith('/lio_stones.yaml' if course == 'stones' else '/lio.yaml')
-    assert frontend['output_resolution'] == ('0.022' if course == 'stones' else '0.04')
+    assert frontend['config'].endswith('/lio.yaml')
+    assert frontend['output_resolution'] == ''
     backend = _include_args(_active_includes(expanded, context)[1], context)
     assert backend['config_file'].endswith('/' + filename)
+    assert backend['rviz'] == 'true'
+    assert backend['prior_map'] == ''
+    assert backend['startup_hint'] == ''
+    map_ctx, map_exp = _expand({'course': course, 'mode': 'mapping', 'driver': 'false'})
+    map_fe = _include_args(_active_includes(map_exp, map_ctx)[0], map_ctx)
+    assert map_fe['config'].endswith('/lio_mapping.yaml')
+    assert map_fe['output_resolution'] == ''
     with pytest.raises(ValueError, match='course'):
         _expand({'course': 'invalid'})

@@ -103,7 +103,9 @@ def test_dogdingwei_yaml_is_single_source_of_truth_and_mapping_disables_stones_o
     assert loc_eval[0]['common.body.offset.x'] == pytest.approx(-0.011)
     assert loc_eval[0]['common.body.offset.y'] == pytest.approx(0.02329)
     assert loc_eval[0]['common.body.offset.z'] == pytest.approx(-0.04412)
-    assert loc_eval[0]['startup_hint.enabled'] is True
+    assert loc_eval[0]['startup_hint.enabled'] is False
+    assert loc_eval[0]['recovery.yaw_sweep_count'] >= 8
+    assert loc_eval[0]['recovery.initial_max_descriptor_distance'] >= 0.80
     assert loc_eval[0]['startup_hint.allow_yaw_sweep_fallback'] is False
     assert loc_eval[0]['startup_hint.use_z'] is False
     assert loc_eval[0]['startup_hint.max_yaw_error_deg'] == pytest.approx(35.0)
@@ -141,7 +143,7 @@ def test_dogdingwei_yaml_is_single_source_of_truth_and_mapping_disables_stones_o
     assert map_eval[0]['prior_map.enabled'] is False
     assert map_eval[0]['startup_hint.enabled'] is False
     assert map_eval[0]['output.stones.enabled'] is False
-    assert map_eval[0]['trajectory.map_voxel_resolution'] == pytest.approx(0.15)
+    assert map_eval[0]['trajectory.map_voxel_resolution'] == pytest.approx(0.03)
     assert map_eval[0]['trajectory.keyframe.distance'] >= 0.25
     assert map_eval[0]['trajectory.keyframe.max_interval'] == pytest.approx(0.0)
     assert map_eval[1]['use_sim_time'] is True

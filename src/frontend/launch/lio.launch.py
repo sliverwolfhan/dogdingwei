@@ -1,11 +1,72 @@
 """配置并启动激光惯性里程计 ROS 节点。"""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _make_node(context):
+    """按参数构建节点；output_resolution 留空时回退至前端 YAML。"""
+    params = {
+        'config_file': LaunchConfiguration('config'),
+        'input_type': LaunchConfiguration('input_type'),
+        'lidar_topic': LaunchConfiguration('lidar_topic'),
+        'imu_topic': LaunchConfiguration('imu_topic'),
+        'imu_acceleration_scale': ParameterValue(
+            LaunchConfiguration('imu_acceleration_scale'),
+            value_type=float
+        ),
+        'use_sim_time': ParameterValue(
+            LaunchConfiguration('use_sim_time'),
+            value_type=bool
+        ),
+        'wait_for_start': ParameterValue(
+            LaunchConfiguration('wait_for_start'),
+            value_type=bool
+        ),
+        'reset_mode': LaunchConfiguration('reset_mode'),
+        'coordinated_reset': ParameterValue(
+            LaunchConfiguration('coordinated_reset'),
+            value_type=bool
+        ),
+        'point_time_field': LaunchConfiguration('point_time_field'),
+        'point_time_scale': ParameterValue(
+            LaunchConfiguration('point_time_scale'),
+            value_type=float
+        ),
+        'point_time_absolute': ParameterValue(
+            LaunchConfiguration('point_time_absolute'),
+            value_type=bool
+        ),
+        'body_frame': LaunchConfiguration('body_frame'),
+        'world_frame': LaunchConfiguration('world_frame'),
+        'maximum_buffered_points': ParameterValue(
+            LaunchConfiguration('maximum_buffered_points'),
+            value_type=int
+        ),
+        'maximum_imu_interval': ParameterValue(
+            LaunchConfiguration('maximum_imu_interval'),
+            value_type=float
+        ),
+        'lidar_reliable_qos': ParameterValue(
+            LaunchConfiguration('lidar_reliable_qos'),
+            value_type=bool
+        ),
+    }
+    output_res = LaunchConfiguration('output_resolution').perform(context).strip()
+    if output_res:
+        params['output_resolution'] = float(output_res)
+    return [
+        Node(
+            package='frontend',
+            executable='zlio_node',
+            output='screen',
+            parameters=[params],
+        )
+    ]
 
 
 def generate_launch_description():
@@ -56,64 +117,12 @@ def generate_launch_description():
             DeclareLaunchArgument('world_frame', default_value='odom'),
             DeclareLaunchArgument('maximum_buffered_points', default_value='5000000'),
             DeclareLaunchArgument('maximum_imu_interval', default_value='0.1'),
-            DeclareLaunchArgument('output_resolution', default_value='0.04'),
+            DeclareLaunchArgument(
+                'output_resolution',
+                default_value='',
+                description='导出去畸变点云体素边长（m）；留空时读取前端 YAML sampling.output_resolution',
+            ),
             DeclareLaunchArgument('lidar_reliable_qos', default_value='false'),
-            Node(
-                package='frontend',
-                executable='zlio_node',
-                output='screen',
-                parameters=[
-                    {
-                        'config_file': LaunchConfiguration('config'),
-                        'input_type': LaunchConfiguration('input_type'),
-                        'lidar_topic': LaunchConfiguration('lidar_topic'),
-                        'imu_topic': LaunchConfiguration('imu_topic'),
-                        'imu_acceleration_scale': ParameterValue(
-                            LaunchConfiguration('imu_acceleration_scale'),
-                            value_type=float
-                        ),
-                        'use_sim_time': ParameterValue(
-                            LaunchConfiguration('use_sim_time'),
-                            value_type=bool
-                        ),
-                        'wait_for_start': ParameterValue(
-                            LaunchConfiguration('wait_for_start'),
-                            value_type=bool
-                        ),
-                        'reset_mode': LaunchConfiguration('reset_mode'),
-                        'coordinated_reset': ParameterValue(
-                            LaunchConfiguration('coordinated_reset'),
-                            value_type=bool
-                        ),
-                        'point_time_field': LaunchConfiguration('point_time_field'),
-                        'point_time_scale': ParameterValue(
-                            LaunchConfiguration('point_time_scale'),
-                            value_type=float
-                        ),
-                        'point_time_absolute': ParameterValue(
-                            LaunchConfiguration('point_time_absolute'),
-                            value_type=bool
-                        ),
-                        'body_frame': LaunchConfiguration('body_frame'),
-                        'world_frame': LaunchConfiguration('world_frame'),
-                        'maximum_buffered_points': ParameterValue(
-                            LaunchConfiguration('maximum_buffered_points'),
-                            value_type=int
-                        ),
-                        'maximum_imu_interval': ParameterValue(
-                            LaunchConfiguration('maximum_imu_interval'),
-                            value_type=float
-                        ),
-                        'output_resolution': ParameterValue(
-                            LaunchConfiguration('output_resolution'),
-                            value_type=float
-                        ),
-                        'lidar_reliable_qos': ParameterValue(
-                            LaunchConfiguration('lidar_reliable_qos'),
-                            value_type=bool
-                        )
-                    }
-                ]
-            )
+            OpaqueFunction(function=_make_node),
         ]
     )

@@ -243,7 +243,8 @@ void readSampling(const YAML::Node& node, SamplingConfig& sampling) {
     checkKeys(node, {"initial_size", "minimum_size", "maximum_size", "history_size",
                      "minimum_points", "maximum_points", "scale_threshold", "exponent",
                      "proportional_scale", "derivative_scale", "proportional_minimum",
-                     "proportional_maximum", "derivative_minimum", "derivative_maximum"});
+                     "proportional_maximum", "derivative_minimum", "derivative_maximum",
+                     "output_resolution"});
     read(node, "initial_size", sampling.initial_size);
     read(node, "minimum_size", sampling.minimum_size);
     read(node, "maximum_size", sampling.maximum_size);
@@ -258,6 +259,7 @@ void readSampling(const YAML::Node& node, SamplingConfig& sampling) {
     read(node, "proportional_maximum", sampling.proportional_maximum);
     read(node, "derivative_minimum", sampling.derivative_minimum);
     read(node, "derivative_maximum", sampling.derivative_maximum);
+    read(node, "output_resolution", sampling.output_resolution);
 }
 
 /// 读取连续时间调度的间隔边界和归一化局部误差预算。
@@ -282,6 +284,10 @@ void validateSampling(const SamplingConfig& s) {
     positive(s.proportional_maximum, "sampling.proportional_maximum");
     positive(s.derivative_minimum, "sampling.derivative_minimum");
     positive(s.derivative_maximum, "sampling.derivative_maximum");
+    if (!std::isfinite(s.output_resolution) || s.output_resolution < 0 ||
+        (s.output_resolution > 0 && s.output_resolution < 1e-4))
+        throw std::invalid_argument(
+            "sampling.output_resolution must be zero or at least 0.1 mm");
     if (s.history_size == 0 || s.minimum_size > s.initial_size || s.initial_size > s.maximum_size ||
         s.minimum_points > s.maximum_points || !std::isfinite(s.exponent) || s.exponent <= 1 ||
         s.proportional_minimum > s.proportional_maximum ||
@@ -429,10 +435,12 @@ Config loadConfig(const std::string& path) {
         readSampling(root["sampling"], config.sampling);
         readWindow(root["window"], config.window);
         if (inherit) {
-            checkKeys(profile, {"extends", "initialization", "filter", "map", "window"});
+            checkKeys(profile,
+                      {"extends", "initialization", "filter", "map", "sampling", "window"});
             readInitialization(profile["initialization"], config);
             readFilter(profile["filter"], config);
             readMap(profile["map"], config.map);
+            readSampling(profile["sampling"], config.sampling);
             readWindow(profile["window"], config.window);
         }
         return normalizeConfig(std::move(config));

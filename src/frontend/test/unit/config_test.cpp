@@ -44,6 +44,18 @@ TEST(Configuration, StonesKeepsSensorCalibrationAndOverridesEstimation) {
     EXPECT_TRUE(stones.initialization.stationary_start);
     EXPECT_DOUBLE_EQ(stones.noise.gyro_sample_variance, .000004);
     EXPECT_DOUBLE_EQ(stones.noise.accel_sample_variance, .0016);
+    EXPECT_DOUBLE_EQ(base.sampling.output_resolution, .04);
+    EXPECT_DOUBLE_EQ(stones.sampling.output_resolution, .04);
+}
+
+TEST(Configuration, MappingKeepsSensorCalibrationAndOverridesOutputResolution) {
+    const Config base = loadConfig(ZLIO_TEST_CONFIG);
+    const Config mapping = loadConfig(
+        (std::filesystem::path(ZLIO_TEST_CONFIG).parent_path() / "lio_mapping.yaml").string());
+    EXPECT_EQ(mapping.body_from_lidar.position, base.body_from_lidar.position);
+    EXPECT_EQ(mapping.map.voxel_size, base.map.voxel_size);
+    EXPECT_DOUBLE_EQ(mapping.sampling.output_resolution, .03);
+    EXPECT_DOUBLE_EQ(mapping.sampling.initial_size, base.sampling.initial_size);
 }
 
 using InvalidConfig = std::function<void(Config&)>;
@@ -64,6 +76,8 @@ INSTANTIATE_TEST_SUITE_P(
         InvalidConfig([](Config& c) { c.window.minimum_interval = c.window.maximum_interval + 1; }),
         InvalidConfig([](Config& c) { c.noise.gyro_sample_variance = -1; }),
         InvalidConfig([](Config& c) { c.body_from_lidar.rotation.coeffs().setZero(); }),
+        InvalidConfig([](Config& c) { c.sampling.output_resolution = -1; }),
+        InvalidConfig([](Config& c) { c.sampling.output_resolution = 1e-5; }),
         InvalidConfig([](Config& c) {
             c.crop_box.enabled = true;
             c.crop_box.min = Vec3(0.5, -0.3, -0.1);

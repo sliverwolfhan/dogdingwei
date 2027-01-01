@@ -101,7 +101,7 @@ set(ZLIO_PUBLIC_HEADERS
 )
 install(FILES ${ZLIO_PUBLIC_HEADERS} DESTINATION include/zlio)
 install(FILES ../../LICENSE DESTINATION share/${PROJECT_NAME})
-install(FILES ../config/lio.yaml ../config/lio_stones.yaml DESTINATION share/${PROJECT_NAME}/config)
+install(FILES ../config/lio.yaml ../config/lio_mapping.yaml ../config/lio_stones.yaml DESTINATION share/${PROJECT_NAME}/config)
 install(EXPORT zlioTargets NAMESPACE zlio:: DESTINATION share/zlio/cmake)
 
 localization_enable_warnings()

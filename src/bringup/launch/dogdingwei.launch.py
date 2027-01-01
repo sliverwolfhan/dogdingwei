@@ -107,13 +107,13 @@ def _launch_setup(context, *args, **kwargs):
     use_sim_time = _parse_bool(get_arg('use_sim_time', 'false'))
     use_rviz = _parse_bool(get_arg('rviz', 'false'))
 
-    frontend_file = 'lio_stones.yaml' if mode == 'localization' and course == 'stones' else 'lio.yaml'
+    frontend_file = 'lio_mapping.yaml' if mode == 'mapping' else 'lio.yaml'
     frontend_config = get_arg(
         'frontend_config',
         PathJoinSubstitution([frontend_share, 'config', frontend_file]).perform(context),
     )
-    # 仅精细定位提高六桩侧壁分辨率，建图沿用原始采样参数。
-    backend_file = f'backend_{course}.yaml' if mode == 'localization' or course == 'gap' else 'backend.yaml'
+    # 固定六桩建图与定位默认统一使用 backend.yaml；gap 赛道继续使用 backend_gap.yaml。
+    backend_file = 'backend_gap.yaml' if course == 'gap' else 'backend.yaml'
     backend_config = get_arg(
         'backend_config',
         PathJoinSubstitution([backend_share, 'config', backend_file]).perform(context),
@@ -123,9 +123,8 @@ def _launch_setup(context, *args, **kwargs):
         PathJoinSubstitution([bringup_share, 'config', 'livox_driver.yaml']).perform(context),
     )
     mid360_config = get_arg('mid360_config', '')
-    # 六桩定位 25 Hz，连续丢失六帧时理论有效扫描间隔 280 ms。自定义驱动配置仍优先。
-    stones_default = course == 'stones' and mode == 'localization' and not get_arg('driver_config')
-    publish_freq_arg = get_arg('publish_freq', '25.0' if stones_default else '')
+    # 留空时完全以各 YAML 配置为单一真相源，仅在命令行显式传入时覆盖。
+    publish_freq_arg = get_arg('publish_freq', '')
 
     input_type_arg = get_arg('input_type', '')
     lidar_topic = get_arg('lidar_topic', '/livox/lidar')
@@ -135,8 +134,7 @@ def _launch_setup(context, *args, **kwargs):
     point_time_scale = get_arg('point_time_scale', '1e-9')
     point_time_absolute_arg = get_arg('point_time_absolute', '')
     maximum_imu_interval = get_arg('maximum_imu_interval', '0.1')
-    resolution = '0.022' if mode == 'localization' and course == 'stones' else '0.04'
-    output_resolution = get_arg('output_resolution', '0.15' if mode == 'mapping' else resolution)
+    output_resolution = get_arg('output_resolution', '')
     lidar_reliable_qos = get_arg('lidar_reliable_qos', 'false')
     wait_for_start = get_arg('wait_for_start', 'false')
     reset_mode = get_arg('reset_mode', 'warm')
@@ -274,7 +272,7 @@ def generate_launch_description():
         'reset_mode': 'warm',
         'coordinated_reset': 'true',
         'use_sim_time': 'false',
-        'rviz': 'false',
+        'rviz': 'true',
     }
     return LaunchDescription(
         [

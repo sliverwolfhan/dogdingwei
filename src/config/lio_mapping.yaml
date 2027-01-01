@@ -1,0 +1,4 @@
+# 建图前端配置：沿用 lio.yaml 的传感器与滤波参数，使用更细的导出点云体素。
+extends: lio.yaml
+sampling:
+  output_resolution: 0.03 # 建图导出点云采样体素边长，单位 m

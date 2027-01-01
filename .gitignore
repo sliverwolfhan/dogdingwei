@@ -3,6 +3,7 @@ build/
 install/
 log/
 /.livox-sdk2/
+bags/
 
 # Python / pytest caches
 __pycache__/

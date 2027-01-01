@@ -29,8 +29,13 @@ public:
         has_pose_source_ = has_pose_source_ || bool(point.shared_pose_covariance);
     }
     /// 由累计统计拟合平面及残差不确定性，并拒绝超出小角线性化有效域的退化法向拟合。
-    Fit fit(const Vec3& origin) const {
+    Fit fit(const Vec3& origin, bool* high_scatter = nullptr) const {
         Fit result = marginal_.fit(origin, .01, has_pose_source_ ? &sensor_sum_ : nullptr);
+        if (high_scatter && !result.valid) {
+            // 仅当法向散布超出平面阈值时才值得按子体素拆分；切向不足或倾角方差过大应继续累积观测。
+            const auto values = Eigen::SelfAdjointEigenSolver<Mat3>(marginal_.scatter()).eigenvalues();
+            *high_scatter = values.allFinite() && values[0] >= .01;
+        }
         constexpr double kMaxNormalTiltVariance = 0.02;  // ~8.1° 1-sigma
         if (result.valid && (result.noise[0] > kMaxNormalTiltVariance ||
                              result.noise[3] > kMaxNormalTiltVariance))
@@ -39,8 +44,8 @@ public:
     }
 };
 
-/// 地图细分树的最大深度。
-inline constexpr int kMaximumDepth = 4;
+/// 地图细分树的最大深度（0.25 m -> 0.125 m -> 0.0625 m，避免切入 Mid-360 厘米级测距噪声）。
+inline constexpr int kMaximumDepth = 2;
 /// 紧凑保存尚未形成平面的支持点。
 struct BootstrapPoint {
     Vec3 point;
@@ -94,6 +99,7 @@ class Node {
     Kind kind_ = Kind::Bootstrap;
     std::uint16_t seen_ = 0;
     std::uint8_t pending_ = 0;
+    bool has_valid_plane_ = false;
     union Storage {
         std::vector<BootstrapPoint>* bootstrap;
         Active* active;
@@ -151,11 +157,13 @@ class Node {
         ds->positive->kind_ = kind_;
         ds->positive->seen_ = seen_;
         ds->positive->pending_ = pending_;
+        ds->positive->has_valid_plane_ = has_valid_plane_;
         ds->positive->value_ = value_;
         kind_ = Kind::DoubleSided;
         seen_ = 0;
         pending_ = 0;
         value_.double_sided = ds.release();
+        has_valid_plane_ = value_.double_sided->positive->has_valid_plane_;
     }
 
 public:
@@ -184,7 +192,8 @@ public:
         auto active = std::make_unique<Active>();
         for (const auto& point : *raw)
             active->moments.add(point.expand(), center);
-        active->plane = active->moments.fit(center);
+        bool high_scatter = false;
+        active->plane = active->moments.fit(center, &high_scatter);
         // 若初始体素同时混入薄墙正反两面观测（即使正反点数均衡导致均值视线抵消），按视线侧分离为双面节点。
         if (active->plane.valid && allow_double_sided) {
             bool has_front = false, has_back = false;
@@ -225,11 +234,14 @@ public:
                 kind_ = Kind::DoubleSided;
                 seen_ = 0;
                 pending_ = 0;
+                has_valid_plane_ = value_.double_sided->positive->has_valid_plane_ ||
+                                   value_.double_sided->negative->has_valid_plane_;
                 return;
             }
         }
         pending_ = 0;
-        if (!active->plane.valid && depth < kMaximumDepth) {
+        if (!active->plane.valid && high_scatter && depth < kMaximumDepth &&
+            raw->size() >= 12) {
             auto branch = std::make_unique<Branch>();
             for (const auto& point : *raw) {
                 int index = octant(point.point, center);
@@ -238,16 +250,21 @@ public:
                     c = std::make_unique<Node>();
                 c->seed(point);
             }
+            bool any_valid = false;
             for (int k = 0; k < 8; ++k)
-                if (branch->child[k])
+                if (branch->child[k]) {
                     branch->child[k]->initialize(childCenter(center, half, k), half * .5, depth + 1,
                                                  false, allow_double_sided);
+                    any_valid = any_valid || branch->child[k]->has_valid_plane_;
+                }
             destroy();
             value_.branch = branch.release();
             kind_ = Kind::Branch;
+            has_valid_plane_ = any_valid;
         } else {
             const bool frozen =
                 initial_freeze && active->plane.valid && raw->size() > kMaximumUpdates;
+            has_valid_plane_ = active->plane.valid;
             destroy();
             value_.active = active.release();
             kind_ = Kind::Active;
@@ -269,12 +286,17 @@ public:
         if (kind_ == Kind::DoubleSided) {
             if (view_direction.squaredNorm() > 1e-12) {
                 const double dot = view_direction.dot(value_.double_sided->split_normal);
-                if (dot > 0.05)
+                if (dot > 0.05) {
                     value_.double_sided->positive->update(position, view_direction, materialize,
                                                           center, half, depth, false);
-                else if (dot < -0.05)
+                    has_valid_plane_ = value_.double_sided->positive->has_valid_plane_ ||
+                                       value_.double_sided->negative->has_valid_plane_;
+                } else if (dot < -0.05) {
                     value_.double_sided->negative->update(position, view_direction, materialize,
                                                           center, half, depth, false);
+                    has_valid_plane_ = value_.double_sided->positive->has_valid_plane_ ||
+                                       value_.double_sided->negative->has_valid_plane_;
+                }
             }
             return;
         }
@@ -286,6 +308,8 @@ public:
                 promoteToDoubleSided(value_.frozen->normal);
                 value_.double_sided->negative->update(position, view_direction, materialize, center,
                                                       half, depth, false);
+                has_valid_plane_ = value_.double_sided->positive->has_valid_plane_ ||
+                                   value_.double_sided->negative->has_valid_plane_;
             }
             return;
         }
@@ -296,6 +320,17 @@ public:
                 c = std::make_unique<Node>();
             c->update(position, view_direction, materialize, childCenter(center, half, index),
                       half * .5, depth + 1, allow_double_sided);
+            if (c->has_valid_plane_)
+                has_valid_plane_ = true;
+            else if (has_valid_plane_) {
+                bool any_valid = false;
+                for (const auto& child : value_.branch->child)
+                    if (child && child->has_valid_plane_) {
+                        any_valid = true;
+                        break;
+                    }
+                has_valid_plane_ = any_valid;
+            }
             return;
         }
         if (kind_ == Kind::Bootstrap) {
@@ -313,6 +348,8 @@ public:
                 promoteToDoubleSided(active->plane.normal);
                 value_.double_sided->negative->update(position, view_direction, materialize, center,
                                                       half, depth, false);
+                has_valid_plane_ = value_.double_sided->positive->has_valid_plane_ ||
+                                   value_.double_sided->negative->has_valid_plane_;
             }
             return;
         }
@@ -320,9 +357,11 @@ public:
         ++seen_;
         active->moments.add(support, center);
         if (++pending_ > 5) {
-            active->plane = active->moments.fit(center);
+            bool high_scatter = false;
+            active->plane = active->moments.fit(center, &high_scatter);
+            has_valid_plane_ = active->plane.valid;
             pending_ = 0;
-            if (!active->plane.valid && depth < kMaximumDepth) {
+            if (!active->plane.valid && high_scatter && depth < kMaximumDepth && seen_ >= 12) {
                 // 历史压缩矩不能按子体素拆分；以本次支持点开始建立子节点。
                 auto replacement = std::make_unique<Branch>();
                 const int index = octant(position, center);
@@ -332,6 +371,7 @@ public:
                                        support.shared_pose_covariance, support.view_direction},
                               childCenter(center, half, index), half * .5, depth + 1,
                               allow_double_sided);
+                has_valid_plane_ = child->has_valid_plane_;
                 destroy();
                 value_.branch = replacement.release();
                 kind_ = Kind::Branch;
@@ -345,6 +385,8 @@ public:
     /// 按子节点顺序访问全部有效平面。
     template <class Visitor>
     void visit(const Visitor& visitor) const {
+        if (!has_valid_plane_)
+            return;
         if (kind_ == Kind::Active) {
             const auto& p = value_.active->plane;
             if (p.valid)
@@ -358,7 +400,7 @@ public:
             value_.double_sided->negative->visit(visitor);
         } else if (kind_ == Kind::Branch)
             for (const auto& c : value_.branch->child)
-                if (c)
+                if (c && c->has_valid_plane_)
                     c->visit(visitor);
     }
 };

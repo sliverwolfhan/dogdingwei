@@ -52,7 +52,7 @@ common:
 
 prior_map:
   enabled: true # 是否加载不可变先验地图（建图时由 launch mode:=mapping 自动设为 false）
-  directory: maps/stones_aligned_bundle # 先验地图包目录（亦兼容传入单个 .pcd 文件路径）
+  directory: maps/stones_raw_bundle # 先验地图包目录（亦兼容传入单个 .pcd 文件路径）
   voxel_resolution: 0.030 # 先验地图配准目标体素边长，单位 m
   # 加载单个 .pcd 自动合成多高度关键帧地图包时的采样配置（覆盖趴地 base≈0.28 m 至高站立 base≈0.70 m 的 IMU 高度）
   bundle:
@@ -68,7 +68,7 @@ trajectory:
   save_directory: maps/stones_raw_bundle # 建图模式保存完整关键帧地图包的目录路径（不含 .pcd 后缀即保存完整地图包）
   save_on_shutdown: true # 建图模式退出时是否自动保存完整关键帧地图包
   save_global_pcd: true # 保存地图包时是否同时生成合并后的 map.pcd（供 align_stones_map 选点与可视化）
-  map_voxel_resolution: 0.15 # 合并全局 map.pcd 与建图显示点云的体素边长，单位 m（参考 robocon1 0.15 m，便于后处理与选点）
+  map_voxel_resolution: 0.03 # 合并全局 map.pcd 与建图显示点云的体素边长，单位 m
   keyframe:
     distance: 0.005 # 关键帧平移触发距离，单位 m
     angle_deg: 2.0 # 关键帧旋转触发角度，单位 deg
@@ -103,7 +103,7 @@ tracking:
   max_translation_correction: 0.25 # 常规先验校正允许的最大平移变化，单位 m（超限记冲突）
   max_rotation_correction_deg: 8.0 # 常规先验校正允许的最大旋转变化，单位 deg（超限记冲突）
   suspicious_linear_speed: 3.0 # 直接进入 SUSPECT 的异常线速度阈值，单位 m/s
-  suspicious_angular_speed: 6.0 # 直接进入 SUSPECT 的异常角速度阈值，单位 rad/s
+  suspicious_angular_speed: 30.0 # 直接进入 SUSPECT 的异常角速度阈值，单位 rad/s
   source:
     min_frames: 1 # 单次跟踪观测所需最少因果点云帧数，单位 帧
     max_frames: 1 # 单次跟踪观测最多累积因果点云帧数，单位 帧
@@ -119,9 +119,9 @@ recovery:
   suspect_failures_before_lost: 2 # SUSPECT 升级至 LOST 所需连续失败次数，单位 次
   automatic_when_suspect: false # 禁用过桩中途 SUSPECT 自动局部重定位（由看门狗锁存停发）
   automatic_when_lost: false # 禁用过桩中途 LOST 自动全局重定位（需显式重置服务恢复）
-  initial_max_descriptor_distance: 0.50 # 初始化阶段最大描述子距离门限，无量纲
+  initial_max_descriptor_distance: 0.80 # 初始化阶段最大描述子距离门限，无量纲（无启动提示时放宽检索）
   descriptor_distance_limit: 0.50 # 手动恢复最大描述子距离门限，无量纲
-  yaw_sweep_count: 1 # 单航向验证（配合 allow_yaw_sweep_fallback=false 彻底杜绝 180° 翻转）
+  yaw_sweep_count: 8 # 无启动提示时的航向扇区扫描数（对齐原 launch startup_hint=false 行为）
   parallel_candidates: 8 # 并行几何验证线程预算，单位 个
   max_candidates: 12 # 单次启动/恢复最多几何验证的关键帧候选数（覆盖趴/站两层），单位 个
   target_keyframes: 25 # 验证目标子图最多包含的先验关键帧数，单位 帧
@@ -188,7 +188,7 @@ reset:
 
 # 起台冷启动提示（支持趴地与站立双姿态起台冷启动，并关闭 360° 扫描防止 180° 翻转）
 startup_hint:
-  enabled: true # 默认启用起台位姿提示（坐标按 stones_start 表达）
+  enabled: false # 默认关闭起台位姿提示（直接匹配原始地图包；对齐场地后可改为 true）
   force_until_matched: true # 初始阶段持续仅用起台提示做 scan-to-map 验证，禁止退化到无约束全局检索
   allow_yaw_sweep_fallback: false # 关闭 360° 航向回退扫描，杜绝对称六桩场地 180° 翻转
   use_z: false # 放开起台 Z 约束，按 XY 召回趴/站双高度层关键帧并自动收敛真实离地高度
